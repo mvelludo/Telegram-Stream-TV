@@ -1,4 +1,8 @@
-# Telegram Stream TV
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="128" height="128" alt="Telegram Stream TV Icon" />
+</p>
+
+<h1 align="center">Telegram Stream TV</h1>
 
 [![Release](https://img.shields.io/github/v/release/mvelludo/Telegram-Stream-TV?color=2AABEE&label=Release)](https://github.com/mvelludo/Telegram-Stream-TV/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Android%20TV-3DDC84?logo=android)](https://github.com/mvelludo/Telegram-Stream-TV/releases/latest)
