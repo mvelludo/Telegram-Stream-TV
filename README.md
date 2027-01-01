@@ -6,6 +6,8 @@
 
 **English** | [Italiano](#-italiano)
 
+![Telegram Stream TV Screenshot](docs/screenshot-tv.jpg)
+
 ---
 
 ## English
