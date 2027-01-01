@@ -1,164 +1,138 @@
 package com.saiesh.tele.presentation.media
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.StyleSpan
-import android.util.Log
+import android.view.View
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.net.toUri
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
-import androidx.leanback.app.BrowseSupportFragment
-import androidx.leanback.widget.ArrayObjectAdapter
-import androidx.leanback.widget.DiffCallback
-import androidx.leanback.widget.HeaderItem
-import androidx.leanback.widget.ItemBridgeAdapter
-import androidx.leanback.widget.ListRow
-import androidx.leanback.widget.ListRowPresenter
-import androidx.leanback.widget.OnItemViewClickedListener
-import androidx.leanback.widget.OnItemViewSelectedListener
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.saiesh.tele.R
+import com.saiesh.tele.core.stream.StreamProxyService
+import com.saiesh.tele.domain.model.ChatFolderItem
+import com.saiesh.tele.domain.model.ContentFilter
+import com.saiesh.tele.domain.model.ContentSort
 import com.saiesh.tele.domain.model.MediaItem
 import com.saiesh.tele.domain.model.MediaType
 import com.saiesh.tele.domain.model.VideoChatItem
+import com.saiesh.tele.presentation.media.adapter.ChatChipAdapter
+import com.saiesh.tele.presentation.media.adapter.ContentListAdapter
+import com.saiesh.tele.presentation.media.adapter.FolderAdapter
+import com.saiesh.tele.presentation.media.dialog.ChatsFilterDialogFragment
 import com.saiesh.tele.presentation.media.dialog.ConfirmDeleteDialogFragment
 import com.saiesh.tele.presentation.media.dialog.MediaContextMenuDialogFragment
 import com.saiesh.tele.presentation.media.dialog.MediaDetailsDialogFragment
-import com.saiesh.tele.presentation.media.presenter.MediaCardPresenter
-import com.saiesh.tele.presentation.media.presenter.VideoChatPresenter
 import kotlinx.coroutines.launch
 
 class BrowseFragment :
-    BrowseSupportFragment(),
+    Fragment(R.layout.fragment_browse),
     MediaContextMenuDialogFragment.Listener,
     ConfirmDeleteDialogFragment.Listener {
     private val mediaViewModel: MediaViewModel by activityViewModels()
 
-    private val rowsAdapter = ArrayObjectAdapter(ListRowPresenter())
-    private val mediaAdapter =
-        ArrayObjectAdapter(
-            MediaCardPresenter { item ->
-                showContextMenu(item)
-            },
-        )
-    private val chatAdapter = ArrayObjectAdapter(VideoChatPresenter())
-    private val mediaHeader = HeaderItem(0, "Videos")
-    private val chatHeader = HeaderItem(1, "Chats")
-    private var pendingFocusFirstItem = false
-    private var lastChatKey: Long? = null
-    private val mediaDiff =
-        object : DiffCallback<MediaItem>() {
-            override fun areItemsTheSame(
-                oldItem: MediaItem,
-                newItem: MediaItem,
-            ): Boolean = oldItem.messageId == newItem.messageId
-
-            override fun areContentsTheSame(
-                oldItem: MediaItem,
-                newItem: MediaItem,
-            ): Boolean = oldItem == newItem
-        }
-    private val chatDiff =
-        object : DiffCallback<VideoChatItem>() {
-            override fun areItemsTheSame(
-                oldItem: VideoChatItem,
-                newItem: VideoChatItem,
-            ): Boolean = oldItem.chatId == newItem.chatId
-
-            override fun areContentsTheSame(
-                oldItem: VideoChatItem,
-                newItem: VideoChatItem,
-            ): Boolean = oldItem == newItem
-        }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        title = getString(R.string.app_name)
-        headersState = HEADERS_ENABLED
-        isHeadersTransitionOnBackEnabled = true
-        rowsAdapter.add(ListRow(mediaHeader, mediaAdapter))
-        rowsAdapter.add(ListRow(chatHeader, chatAdapter))
-        adapter = rowsAdapter
-        setupListeners()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        view?.post {
-            if (!isAdded) return@post
-            if (isShowingHeaders) {
-                startHeadersTransition(false)
-            }
-            getRowsSupportFragment()?.verticalGridView?.let { grid ->
-                grid.invalidate()
-                if (!grid.hasFocus()) {
-                    grid.requestFocus()
-                }
-            }
-        }
-    }
+    private lateinit var folderAdapter: FolderAdapter
+    private lateinit var chatAdapter: ChatChipAdapter
+    private lateinit var contentAdapter: ContentListAdapter
 
     override fun onViewCreated(
-        view: android.view.View,
+        view: View,
         savedInstanceState: Bundle?,
     ) {
         super.onViewCreated(view, savedInstanceState)
-        mediaViewModel.initialize()
-        observeState()
-    }
 
-    private fun setupListeners() {
-        onItemViewClickedListener =
-            OnItemViewClickedListener { _, item, _, _ ->
-                when (item) {
-                    is MediaItem -> handleMediaClick(item)
-                    is VideoChatItem -> handleChatClick(item)
-                }
-            }
+        val foldersList = view.findViewById<RecyclerView>(R.id.folders_list)
+        val chatsStrip = view.findViewById<RecyclerView>(R.id.chats_strip)
+        val contentsList = view.findViewById<RecyclerView>(R.id.contents_list)
+        val headerFolderTitle = view.findViewById<TextView>(R.id.header_folder_title)
+        val selectedChatTitle = view.findViewById<TextView>(R.id.selected_chat_title)
+        val btnSettingsSearch = view.findViewById<TextView>(R.id.btn_settings_search)
+        val filterAll = view.findViewById<TextView>(R.id.content_filter_all)
+        val filterVideos = view.findViewById<TextView>(R.id.content_filter_videos)
+        val filterLinks = view.findViewById<TextView>(R.id.content_filter_links)
+        val sortToggle = view.findViewById<TextView>(R.id.content_sort_toggle)
+        val loading = view.findViewById<ProgressBar>(R.id.contents_loading)
+        val empty = view.findViewById<TextView>(R.id.contents_empty)
 
-        onItemViewSelectedListener =
-            OnItemViewSelectedListener { _, item, rowViewHolder, _ ->
-                val listRowViewHolder = rowViewHolder as? ListRowPresenter.ViewHolder
-                val listRow = listRowViewHolder?.row as? ListRow
-                if (item is MediaItem) {
-                    mediaViewModel.onItemFocused(item)
-                    if (listRow?.adapter == mediaAdapter) {
-                        val position = listRowViewHolder.gridView?.selectedPosition ?: 0
-                        if (position >= mediaAdapter.size() - LOAD_MORE_THRESHOLD) {
-                            mediaViewModel.loadMoreIfNeeded()
-                        }
+        folderAdapter = FolderAdapter(::handleFolderClick)
+        chatAdapter = ChatChipAdapter(::handleChatClick)
+        contentAdapter =
+            ContentListAdapter(
+                onClick = ::showContextMenu,
+                onLongClick = ::showContextMenu,
+            )
+
+        foldersList.layoutManager = LinearLayoutManager(requireContext(), LinearLayoutManager.VERTICAL, false)
+        foldersList.adapter = folderAdapter
+        foldersList.itemAnimator = null
+
+        chatsStrip.layoutManager = LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false)
+        chatsStrip.adapter = chatAdapter
+        chatsStrip.itemAnimator = null
+
+        val contentLayoutManager = LinearLayoutManager(requireContext(), LinearLayoutManager.VERTICAL, false)
+        contentsList.layoutManager = contentLayoutManager
+        contentsList.adapter = contentAdapter
+        contentsList.itemAnimator = null
+        contentsList.addOnScrollListener(
+            object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(
+                    recyclerView: RecyclerView,
+                    dx: Int,
+                    dy: Int,
+                ) {
+                    if (dy <= 0) return
+                    val total = contentLayoutManager.itemCount
+                    val lastVisible = contentLayoutManager.findLastVisibleItemPosition()
+                    if (lastVisible >= total - LOAD_MORE_THRESHOLD) {
+                        mediaViewModel.loadMoreIfNeeded()
                     }
                 }
-            }
-    }
+            },
+        )
 
-    private fun observeState() {
+        btnSettingsSearch.setOnClickListener { openFilterMenu() }
+        filterAll.setOnClickListener { mediaViewModel.setContentFilter(ContentFilter.All) }
+        filterVideos.setOnClickListener { mediaViewModel.setContentFilter(ContentFilter.Videos) }
+        filterLinks.setOnClickListener { mediaViewModel.setContentFilter(ContentFilter.Links) }
+        sortToggle.setOnClickListener { mediaViewModel.cycleContentSort() }
+
+        mediaViewModel.initialize()
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     mediaViewModel.uiState.collect { state ->
-                        val chatKey = if (state.isSavedMessagesSelected) -1L else state.selectedChatId ?: -1L
-                        if (lastChatKey != chatKey) {
-                            lastChatKey = chatKey
-                            pendingFocusFirstItem = true
-                        }
-                        val rawTitle = state.selectedChatTitle
-                        val boldTitle =
-                            SpannableString(rawTitle).apply {
-                                setSpan(StyleSpan(Typeface.BOLD), 0, rawTitle.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        headerFolderTitle.text = state.selectedFolderTitle
+                        selectedChatTitle.text = state.selectedChatTitle
+                        folderAdapter.submitList(state.folders)
+                        chatAdapter.submitList(state.visibleChats)
+                        contentAdapter.submitList(state.visibleItems)
+
+                        filterAll.isSelected = state.contentFilter == ContentFilter.All
+                        filterVideos.isSelected = state.contentFilter == ContentFilter.Videos
+                        filterLinks.isSelected = state.contentFilter == ContentFilter.Links
+
+                        val videoCount = state.allItems.count { it.type == MediaType.Video }
+                        val linkCount = state.allItems.count { it.type == MediaType.Link }
+                        filterAll.text = "${getString(R.string.content_filter_all)} (${state.allItems.size})"
+                        filterVideos.text = "${getString(R.string.content_filter_videos)} ($videoCount)"
+                        filterLinks.text = "${getString(R.string.content_filter_links)} ($linkCount)"
+                        sortToggle.text =
+                            when (state.contentSort) {
+                                ContentSort.Recent -> getString(R.string.sort_recent)
+                                ContentSort.NameAsc -> getString(R.string.sort_name_asc)
+                                ContentSort.NameDesc -> getString(R.string.sort_name_desc)
                             }
-                        title = boldTitle
-                        updateMediaItems(state.items)
-                        updateChatItems(state.videoChats)
+
+                        loading.visibility = if (state.isLoading && state.visibleItems.isEmpty()) View.VISIBLE else View.GONE
+                        empty.visibility = if (!state.isLoading && state.visibleItems.isEmpty()) View.VISIBLE else View.GONE
                     }
                 }
                 launch {
@@ -168,108 +142,40 @@ class BrowseFragment :
                 }
             }
         }
-    }
 
-    private fun updateMediaItems(items: List<MediaItem>) {
-        mediaAdapter.setItems(items, mediaDiff)
-        if (pendingFocusFirstItem) {
-            pendingFocusFirstItem = false
-            focusMediaGrid()
+        chatsStrip.post {
+            if (isAdded) {
+                chatsStrip.requestFocus()
+            }
         }
     }
 
-    private fun focusMediaGrid() {
-        val rowsGrid = getRowsSupportFragment()?.verticalGridView ?: return
-        rowsGrid.setSelectedPosition(0)
-        rowsGrid.post {
-            val bridgeVh = rowsGrid.findViewHolderForAdapterPosition(0) as? ItemBridgeAdapter.ViewHolder ?: return@post
-            val rowVh = bridgeVh.viewHolder as? ListRowPresenter.ViewHolder ?: return@post
-            val mediaGrid = rowVh.gridView
-            mediaGrid.layoutManager?.scrollToPosition(0)
-            mediaGrid.setSelectedPosition(0)
-            mediaGrid.requestFocus()
-        }
+    fun openFilterMenu() {
+        if (!isAdded) return
+        if (childFragmentManager.findFragmentByTag(TAG_FILTER_MENU) != null) return
+        ChatsFilterDialogFragment().show(childFragmentManager, TAG_FILTER_MENU)
     }
 
-    private fun updateChatItems(chats: List<VideoChatItem>) {
-        chatAdapter.setItems(chats, chatDiff)
+    private fun handleFolderClick(folder: ChatFolderItem) {
+        mediaViewModel.selectFolder(folder.id, folder.title)
     }
 
     private fun handleChatClick(chat: VideoChatItem) {
         if (chat.isSavedMessages) {
-            pendingFocusFirstItem = true
             mediaViewModel.load()
         } else {
-            pendingFocusFirstItem = true
             mediaViewModel.loadChat(chat.chatId, chat.title)
         }
     }
 
-    private fun handleMediaClick(item: MediaItem) {
-        if (item.type != MediaType.Video || item.fileId == null) return
-        if (!isAdded) return
-        Toast.makeText(requireContext(), R.string.toast_fetching_fast_link, Toast.LENGTH_SHORT).show()
-        mediaViewModel.requestFastLink(item) { url, error ->
-            requireActivity().runOnUiThread {
-                if (!isAdded) return@runOnUiThread
-                if (url.isNullOrBlank()) {
-                    Toast
-                        .makeText(
-                            requireContext(),
-                            error ?: getString(R.string.toast_fast_link_not_found),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    return@runOnUiThread
-                }
-                val uri = url.toUri()
-                if (uri.scheme != "https" && uri.scheme != "http") {
-                    Toast.makeText(requireContext(), R.string.toast_fast_link_not_found, Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
-                }
-                launchPlayer(item, uri)
-            }
+    private fun resolvePlaybackUri(item: MediaItem): Uri? {
+        if (item.type == MediaType.Link) {
+            val url = item.externalUrl ?: return null
+            val uri = url.toUri()
+            return if (uri.scheme == "http" || uri.scheme == "https") uri else null
         }
-    }
-
-    private fun launchPlayer(
-        item: MediaItem,
-        uri: Uri,
-    ) {
-        val context = requireContext()
-        val playerPackage = "com.mpvtube"
-        val hasPlayer =
-            try {
-                context.packageManager.getPackageInfo(playerPackage, 0)
-                true
-            } catch (_: PackageManager.NameNotFoundException) {
-                false
-            }
-        if (hasPlayer) {
-            val explicit =
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "video/*")
-                    .setClassName(playerPackage, "com.mpvtube.MainActivity")
-                    .putExtra(Intent.EXTRA_TITLE, item.title)
-            try {
-                context.startActivity(explicit)
-                return
-            } catch (e: ActivityNotFoundException) {
-                Log.w("Tele", "MPVTube activity not found, falling back", e)
-            } catch (e: SecurityException) {
-                Log.w("Tele", "MPVTube activity not exported, falling back", e)
-            }
-        } else {
-            Log.w("Tele", "MPVTube package not found: $playerPackage")
-        }
-        val generic =
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "video/*")
-                .addCategory(Intent.CATEGORY_BROWSABLE)
-        try {
-            context.startActivity(generic)
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(context, R.string.toast_no_player_found, Toast.LENGTH_LONG).show()
-        }
+        val streamUrl = mediaViewModel.getStreamUrl(item) ?: return null
+        return streamUrl.toUri()
     }
 
     private fun showContextMenu(item: MediaItem) {
@@ -279,15 +185,37 @@ class BrowseFragment :
             .show(childFragmentManager, TAG_CONTEXT_MENU)
     }
 
-    override fun onContextPlay(item: MediaItem) {
-        handleMediaClick(item)
+    override fun onContextPlayWithMpv(item: MediaItem) {
+        if (!isAdded) return
+        val uri = resolvePlaybackUri(item)
+        if (uri == null) {
+            Toast.makeText(requireContext(), R.string.toast_stream_unavailable, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (item.type == MediaType.Video) {
+            StreamProxyService.start(requireContext())
+        }
+        PlayerLauncher.playWithMpv(requireContext(), item, uri)
+    }
+
+    override fun onContextOpenWithOther(item: MediaItem) {
+        if (!isAdded) return
+        val uri = resolvePlaybackUri(item)
+        if (uri == null) {
+            Toast.makeText(requireContext(), R.string.toast_stream_unavailable, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (item.type == MediaType.Video) {
+            StreamProxyService.start(requireContext())
+        }
+        PlayerLauncher.openWithChooser(requireContext(), item, uri)
     }
 
     override fun onContextDetails(item: MediaItem) {
-        if (childFragmentManager.findFragmentByTag(TAG_DETAILS) != null) return
+        if (childFragmentManager.findFragmentByTag(TAG_DETAILS_DIALOG) != null) return
         MediaDetailsDialogFragment
             .newInstance(item)
-            .show(childFragmentManager, TAG_DETAILS)
+            .show(childFragmentManager, TAG_DETAILS_DIALOG)
     }
 
     override fun onContextDelete(item: MediaItem) {
@@ -298,19 +226,24 @@ class BrowseFragment :
     }
 
     override fun onConfirmDelete(item: MediaItem) {
-        mediaViewModel.deleteMediaItem(item) { error ->
-            if (error != null || !isAdded) return@deleteMediaItem
+        mediaViewModel.deleteItem(item) { error ->
             requireActivity().runOnUiThread {
                 if (!isAdded) return@runOnUiThread
-                Toast.makeText(requireContext(), R.string.toast_deleted, Toast.LENGTH_SHORT).show()
+                Toast
+                    .makeText(
+                        requireContext(),
+                        error ?: getString(R.string.toast_deleted),
+                        Toast.LENGTH_SHORT,
+                    ).show()
             }
         }
     }
 
     companion object {
-        private const val LOAD_MORE_THRESHOLD = 4
-        private const val TAG_CONTEXT_MENU = "media_context_menu"
-        private const val TAG_CONFIRM_DELETE = "media_confirm_delete"
-        private const val TAG_DETAILS = "media_details"
+        private const val LOAD_MORE_THRESHOLD = 6
+        private const val TAG_CONTEXT_MENU = "context_menu"
+        private const val TAG_DETAILS_DIALOG = "details_dialog"
+        private const val TAG_CONFIRM_DELETE = "confirm_delete"
+        private const val TAG_FILTER_MENU = "filter_menu"
     }
 }

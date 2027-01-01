@@ -5,8 +5,17 @@ import com.saiesh.tele.domain.model.MediaType
 import org.drinkless.tdlib.TdApi
 
 object MediaMapper {
-    fun mapMessage(message: TdApi.Message): MediaItem? {
-        return when (val content = message.content) {
+    fun mapMessage(message: TdApi.Message): MediaItem? = mapVideoItem(message) ?: LinkExtractor.toMediaItems(message).firstOrNull()
+
+    fun mapMessageAll(message: TdApi.Message): List<MediaItem> {
+        val out = mutableListOf<MediaItem>()
+        mapVideoItem(message)?.let(out::add)
+        out.addAll(LinkExtractor.toMediaItems(message))
+        return out
+    }
+
+    private fun mapVideoItem(message: TdApi.Message): MediaItem? =
+        when (val content = message.content) {
             is TdApi.MessageVideo -> {
                 val video = content.video
                 val title =
@@ -28,6 +37,7 @@ object MediaMapper {
                     thumbnailHeight = thumb?.height ?: 0,
                     durationSeconds = video?.duration ?: 0,
                     fileSizeBytes = file?.size ?: 0,
+                    mimeType = video?.mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4",
                 )
             }
 
@@ -48,6 +58,7 @@ object MediaMapper {
                     thumbnailHeight = thumb?.height ?: 0,
                     durationSeconds = videoNote?.duration ?: 0,
                     fileSizeBytes = file?.size ?: 0,
+                    mimeType = "video/mp4",
                 )
             }
 
@@ -70,6 +81,7 @@ object MediaMapper {
                     thumbnailHeight = thumb?.height ?: 0,
                     durationSeconds = 0,
                     fileSizeBytes = file?.size ?: 0,
+                    mimeType = document?.mimeType?.takeIf { it.isNotBlank() } ?: "video/*",
                 )
             }
 
@@ -94,6 +106,7 @@ object MediaMapper {
                     thumbnailHeight = thumb?.height ?: 0,
                     durationSeconds = animation?.duration ?: 0,
                     fileSizeBytes = file?.size ?: 0,
+                    mimeType = animation?.mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4",
                 )
             }
 
@@ -101,7 +114,6 @@ object MediaMapper {
                 null
             }
         }
-    }
 
     fun isMessageVideoType(message: TdApi.Message): Boolean =
         when (message.content) {
@@ -114,6 +126,8 @@ object MediaMapper {
 
             else -> false
         }
+
+    fun isMessageLinkType(message: TdApi.Message): Boolean = LinkExtractor.extractLinks(message).isNotEmpty()
 
     private val VIDEO_EXTENSIONS =
         setOf(

@@ -11,7 +11,7 @@
 
     <LinearLayout
         android:id="@+id/context_menu_panel"
-        android:layout_width="320dp"
+        android:layout_width="360dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:background="@drawable/context_menu_background"
@@ -22,11 +22,24 @@
             android:id="@+id/context_menu_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
             android:textAppearance="@android:style/TextAppearance.Medium"
             android:textColor="@android:color/white" />
 
         <TextView
-            android:id="@+id/context_menu_play"
+            android:id="@+id/context_menu_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#BBBBBB"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/context_menu_play_mpv"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
@@ -34,7 +47,19 @@
             android:focusable="true"
             android:focusableInTouchMode="true"
             android:padding="14dp"
-            android:text="@string/context_play_now"
+            android:text="@string/context_play_mpv"
+            android:textColor="@color/context_menu_item_text" />
+
+        <TextView
+            android:id="@+id/context_menu_open_other"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/context_menu_item_background"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:padding="14dp"
+            android:text="@string/context_open_other_player"
             android:textColor="@color/context_menu_item_text" />
 
         <TextView

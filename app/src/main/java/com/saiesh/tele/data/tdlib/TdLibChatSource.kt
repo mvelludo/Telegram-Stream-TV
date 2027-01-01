@@ -12,13 +12,24 @@ class TdLibChatSource(
 
     @Volatile private var cachedSavedMessagesChatId: Long? = null
 
+    @Volatile private var cachedFolders: List<TdApi.ChatFolderInfo> = emptyList()
+
     private val resolveLock = Any()
     private var resolveWaiters: MutableList<(Long?, String?) -> Unit>? = null
+
+    private val folderUpdateHandler: (TdApi.Object?) -> Unit = { update ->
+        if (update is TdApi.UpdateChatFolders) {
+            cachedFolders = update.chatFolders?.toList().orEmpty()
+        }
+    }
 
     init {
         cachedSavedMessagesChatId = TeleCache.loadSavedMessagesChatId()
         cachedMeId = TeleCache.loadMeId()
+        TdLibClient.addUpdateHandler(folderUpdateHandler)
     }
+
+    fun getChatFolders(): List<TdApi.ChatFolderInfo> = TdLibClient.chatFolders.ifEmpty { cachedFolders }
 
     fun getCachedSavedMessagesChatId(): Long? = cachedSavedMessagesChatId
 
@@ -115,9 +126,10 @@ class TdLibChatSource(
 
     fun getChatsInOrder(
         limit: Int,
+        chatList: TdApi.ChatList = TdApi.ChatListMain(),
         onResult: (List<Long>, String?) -> Unit,
     ) {
-        client.send(TdApi.GetChats(TdApi.ChatListMain(), limit)) { result ->
+        client.send(TdApi.GetChats(chatList, limit)) { result ->
             when (result) {
                 is TdApi.Chats -> onResult(result.chatIds?.toList().orEmpty(), null)
                 is TdApi.Error -> onResult(emptyList(), result.message)

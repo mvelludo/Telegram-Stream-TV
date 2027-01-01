@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Tele</string>
+    <string name="app_name">Telegram Stream TV</string>
     <string name="auth_title">Sign in to Telegram</string>
     <string name="auth_phone_hint">Phone number</string>
     <string name="auth_code_hint">Login code</string>
@@ -13,7 +13,9 @@
     <string name="auth_submit_code">Submit code</string>
     <string name="auth_submit_password">Submit password</string>
 
-<string name="context_play_now">Play now</string>
+    <string name="context_play_now">Play now</string>
+    <string name="context_play_mpv">Play with MPV</string>
+    <string name="context_open_other_player">Open with other player</string>
     <string name="context_details">Details</string>
     <string name="context_delete">Delete</string>
     <string name="context_confirm">Confirm delete</string>
@@ -21,8 +23,35 @@
     <string name="context_delete_title">Delete from chat?</string>
     <string name="context_delete_message">Delete \"%1$s\" from chat?</string>
 
-    <string name="toast_fetching_fast_link">Fetching fast link…</string>
-    <string name="toast_fast_link_not_found">Fast link not found</string>
+    <string name="row_telegram_videos">Video Telegram</string>
+    <string name="row_streaming_links">Link streaming</string>
+    <string name="row_chats">Chats</string>
+
+    <string name="folders_header">Cartelle</string>
+    <string name="btn_search_settings">Cerca / Menu</string>
+    <string name="content_filter_all">Tutti</string>
+    <string name="content_filter_videos">Video</string>
+    <string name="content_filter_links">Link</string>
+    <string name="sort_recent">Ordine: Recenti</string>
+    <string name="sort_name_asc">Ordine: A → Z</string>
+    <string name="sort_name_desc">Ordine: Z → A</string>
+    <string name="badge_video">VIDEO</string>
+    <string name="badge_link">LINK</string>
+    <string name="empty_chat_contents">Nessun video o link trovato in questa chat</string>
+
+    <string name="filter_title">Chats &amp; Settings</string>
+    <string name="filter_search_hint">Search chats…</string>
+    <string name="filter_all_chats">All</string>
+    <string name="filter_with_videos">With videos</string>
+    <string name="filter_with_links">With links</string>
+    <string name="filter_refresh_chats">Refresh chats</string>
+    <string name="filter_cache_size">Video cache: %1$s / 2 GB</string>
+    <string name="filter_clear_cache">Clear video cache</string>
+
+    <string name="toast_stream_unavailable">Stream unavailable</string>
+    <string name="stream_notification_channel">Video streaming</string>
+    <string name="stream_notification_text">Local Telegram stream active</string>
+    <string name="stream_notification_stop">Stop</string>
     <string name="toast_no_player_found">No player found</string>
     <string name="toast_deleted">Deleted</string>
     <string name="toast_press_back_again">Press back again to exit</string>

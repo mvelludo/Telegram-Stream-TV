@@ -3,6 +3,7 @@ package com.saiesh.tele.app
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.FragmentActivity
@@ -51,6 +52,20 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onKeyDown(
+        keyCode: Int,
+        event: KeyEvent?,
+    ): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MENU) {
+            val current = supportFragmentManager.findFragmentById(R.id.main_browse_fragment)
+            if (current is BrowseFragment) {
+                current.openFilterMenu()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     fun showBrowse() {
         val current = supportFragmentManager.findFragmentById(R.id.main_browse_fragment)
         if (current !is BrowseFragment) {
@@ -71,20 +86,19 @@ class MainActivity : FragmentActivity() {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     val fragment = supportFragmentManager.findFragmentById(R.id.main_browse_fragment)
-                    if (fragment is BrowseFragment) {
-                        if (fragment.isShowingHeaders()) {
-                            if (waitingForExit) {
-                                finish()
-                                return
-                            }
-                            waitingForExit = true
-                            Toast
-                                .makeText(this@MainActivity, R.string.toast_press_back_again, Toast.LENGTH_SHORT)
-                                .show()
-                            handler.removeCallbacksAndMessages(null)
-                            handler.postDelayed({ waitingForExit = false }, EXIT_HINT_DELAY_MS)
+                    val shouldGuardExit = fragment is AuthFragment || fragment is BrowseFragment
+                    if (shouldGuardExit) {
+                        if (waitingForExit) {
+                            finish()
                             return
                         }
+                        waitingForExit = true
+                        Toast
+                            .makeText(this@MainActivity, R.string.toast_press_back_again, Toast.LENGTH_SHORT)
+                            .show()
+                        handler.removeCallbacksAndMessages(null)
+                        handler.postDelayed({ waitingForExit = false }, EXIT_HINT_DELAY_MS)
+                        return
                     }
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()

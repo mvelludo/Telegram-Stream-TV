@@ -147,4 +147,14 @@ class MediaMapperTest {
             assertEquals(MediaMapper.isMessageVideoType(message), MediaMapper.mapMessage(message)?.type == MediaType.Video)
         }
     }
+
+    @Test
+    fun mapMessageAllReturnsVideoAndEmbeddedLink() {
+        val msg = message(videoContent("Trailer https://stream.example.com/v.m3u8"))
+        val all = MediaMapper.mapMessageAll(msg)
+        assertEquals(2, all.size)
+        assertEquals(MediaType.Video, all[0].type)
+        assertEquals(MediaType.Link, all[1].type)
+        assertEquals("https://stream.example.com/v.m3u8", all[1].externalUrl)
+    }
 }

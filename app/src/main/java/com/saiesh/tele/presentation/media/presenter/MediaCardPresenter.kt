@@ -85,10 +85,19 @@ class MediaCardPresenter(
         }
         cardView.titleText = media.title
         cardView.contentText =
-            if (media.type == MediaType.Video && media.durationSeconds > 0) {
-                formatDuration(media.durationSeconds)
-            } else {
-                ""
+            when {
+                media.type == MediaType.Link -> {
+                    val host = media.subtitle?.takeIf { it.isNotBlank() } ?: "link"
+                    if (media.durationSeconds > 0) "$host · ${formatDuration(media.durationSeconds)}" else "$host · Link"
+                }
+
+                media.type == MediaType.Video && media.durationSeconds > 0 -> {
+                    formatDuration(media.durationSeconds)
+                }
+
+                else -> {
+                    ""
+                }
             }
         val imageView = cardView.mainImageView ?: return
         Glide.with(cardView).clear(imageView)
@@ -103,7 +112,7 @@ class MediaCardPresenter(
                         .format(DecodeFormat.PREFER_ARGB_8888)
                         .override(holder.widthPx, holder.heightPx)
                         .transform(CenterCrop(), holder.cornerTransform)
-                        .signature(ObjectKey("${media.chatId}:${media.messageId}"))
+                        .signature(ObjectKey(media.stableKey))
                         .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
                 if (miniBytes != null) {
                     request

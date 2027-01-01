@@ -20,7 +20,13 @@ data class MediaItem(
     val thumbnailHeight: Int = 0,
     val durationSeconds: Int = 0,
     val fileSizeBytes: Long = 0,
+    val externalUrl: String? = null,
+    val subtitle: String? = null,
+    val mimeType: String? = null,
 ) : Serializable {
+    val stableKey: String
+        get() = "$chatId:$messageId:${externalUrl ?: fileId ?: 0}"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is MediaItem) return false
@@ -36,7 +42,10 @@ data class MediaItem(
             thumbnailWidth == other.thumbnailWidth &&
             thumbnailHeight == other.thumbnailHeight &&
             durationSeconds == other.durationSeconds &&
-            fileSizeBytes == other.fileSizeBytes
+            fileSizeBytes == other.fileSizeBytes &&
+            externalUrl == other.externalUrl &&
+            subtitle == other.subtitle &&
+            mimeType == other.mimeType
     }
 
     override fun hashCode(): Int {
@@ -53,11 +62,14 @@ data class MediaItem(
         result = 31 * result + thumbnailHeight
         result = 31 * result + durationSeconds
         result = 31 * result + fileSizeBytes.hashCode()
+        result = 31 * result + (externalUrl?.hashCode() ?: 0)
+        result = 31 * result + (subtitle?.hashCode() ?: 0)
+        result = 31 * result + (mimeType?.hashCode() ?: 0)
         return result
     }
 
     companion object {
-        private const val serialVersionUID: Long = -1912426820707296851L
+        private const val serialVersionUID: Long = -1912426820707296852L
     }
 }
 

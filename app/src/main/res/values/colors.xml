@@ -2,4 +2,15 @@
     <color name="selected_background">#ffaa3f</color>
     <color name="default_background">#3d3d3d</color>
     <color name="destructive_red">#C62828</color>
+
+    <color name="tele_bg">#0F1115</color>
+    <color name="tele_sidebar">#161B26</color>
+    <color name="tele_surface">#1A202C</color>
+    <color name="tele_surface_alt">#1E2534</color>
+    <color name="tele_blue">#2AABEE</color>
+    <color name="tele_blue_dim">#1B3647</color>
+    <color name="tele_focus_amber">#FFAA3F</color>
+    <color name="tele_text_primary">#F5F7FA</color>
+    <color name="tele_text_secondary">#9AA5B4</color>
+    <color name="tele_divider">#252D3D</color>
 </resources>

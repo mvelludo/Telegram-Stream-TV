@@ -18,7 +18,7 @@ internal fun mergeInitialPage(
     if (limit <= 0) return emptyList<MediaItem>() to 0L
     val sorted =
         items
-            .distinctBy { it.chatId to it.messageId }
+            .distinctBy { it.stableKey }
             .sortedByDescending { it.messageId }
     val page = sorted.take(limit)
     val hasMore = sorted.size > limit || hasMoreSignal

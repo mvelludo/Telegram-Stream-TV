@@ -1,7 +1,13 @@
 package com.saiesh.tele.domain.model
 
 data class MediaUiState(
-    val items: List<MediaItem> = emptyList(),
+    val folders: List<ChatFolderItem> = listOf(ChatFolderItem(id = null, title = ALL_FOLDERS_TITLE, isAll = true, isSelected = true)),
+    val selectedFolderId: Int? = null,
+    val selectedFolderTitle: String = ALL_FOLDERS_TITLE,
+    val allItems: List<MediaItem> = emptyList(),
+    val visibleItems: List<MediaItem> = emptyList(),
+    val contentFilter: ContentFilter = ContentFilter.All,
+    val contentSort: ContentSort = ContentSort.Recent,
     val isLoading: Boolean = false,
     val selectedChatTitle: String = SAVED_MESSAGES_TITLE,
     val selectedChatId: Long? = null,
@@ -9,6 +15,10 @@ data class MediaUiState(
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = true,
     val nextFromMessageId: Long = 0L,
-    val videoChats: List<VideoChatItem> = emptyList(),
+    val allChats: List<VideoChatItem> = emptyList(),
+    val visibleChats: List<VideoChatItem> = emptyList(),
+    val chatFilter: ChatFilter = ChatFilter.All,
+    val chatSearchQuery: String = "",
+    val cacheSizeBytes: Long = 0L,
     val isSidebarLoading: Boolean = false,
 )

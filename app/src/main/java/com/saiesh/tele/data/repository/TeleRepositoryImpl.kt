@@ -1,22 +1,24 @@
 package com.saiesh.tele.data.repository
 
 import com.saiesh.tele.core.cache.TeleCache
+import com.saiesh.tele.core.stream.TdLibStreamServer
 import com.saiesh.tele.data.mapper.MediaMapper
-import com.saiesh.tele.data.tdlib.BOT_USERNAME
-import com.saiesh.tele.data.tdlib.FAST_LINK_TIMEOUT_SECONDS
+import com.saiesh.tele.data.tdlib.CHAT_LIST_LIMIT
 import com.saiesh.tele.data.tdlib.HISTORY_PAGE_SIZE
+import com.saiesh.tele.data.tdlib.MAX_MEDIA_CACHE_BYTES
 import com.saiesh.tele.data.tdlib.SEARCH_LIMIT_PER_FILTER
 import com.saiesh.tele.data.tdlib.TdLibChatSource
 import com.saiesh.tele.data.tdlib.TdLibFileSource
 import com.saiesh.tele.data.tdlib.TdLibMediaSource
 import com.saiesh.tele.data.tdlib.TdLibMessageSource
+import com.saiesh.tele.domain.model.ALL_FOLDERS_TITLE
+import com.saiesh.tele.domain.model.ChatFolderItem
 import com.saiesh.tele.domain.model.MediaItem
 import com.saiesh.tele.domain.model.MediaType
 import com.saiesh.tele.domain.model.SAVED_MESSAGES_TITLE
 import com.saiesh.tele.domain.model.VideoChatItem
 import com.saiesh.tele.domain.repository.TeleRepository
 import org.drinkless.tdlib.TdApi
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 class TeleRepositoryImpl(
@@ -24,13 +26,29 @@ class TeleRepositoryImpl(
     private val mediaSource: TdLibMediaSource = TdLibMediaSource(),
     private val fileSource: TdLibFileSource = TdLibFileSource(),
     private val messageSource: TdLibMessageSource = TdLibMessageSource(),
+    private val streamServer: TdLibStreamServer = TdLibStreamServer.shared,
 ) : TeleRepository {
-    private val handlerScheduler = Executors.newSingleThreadScheduledExecutor()
-
     override fun getCachedSavedMessagesChatId(): Long? = chatSource.getCachedSavedMessagesChatId()
 
-    override fun loadChatsWithVideos(
+    override fun getChatFolders(selectedFolderId: Int?): List<ChatFolderItem> {
+        val result = mutableListOf(ChatFolderItem(id = null, title = ALL_FOLDERS_TITLE, isAll = true, isSelected = selectedFolderId == null))
+        for (info in chatSource.getChatFolders()) {
+            val title = info.name?.text?.text?.takeIf { it.isNotBlank() } ?: continue
+            result.add(
+                ChatFolderItem(
+                    id = info.id,
+                    title = title,
+                    isAll = false,
+                    isSelected = selectedFolderId == info.id,
+                ),
+            )
+        }
+        return result
+    }
+
+    override fun loadChats(
         limit: Int,
+        folderId: Int?,
         selectedChatId: Long?,
         onResult: (List<VideoChatItem>, String?) -> Unit,
     ) {
@@ -40,89 +58,118 @@ class TeleRepositoryImpl(
                 return@resolveSavedMessagesChat
             }
 
-            val mainList = TdApi.ChatListMain()
-            val filters =
+            val chatList: TdApi.ChatList =
+                if (folderId != null) TdApi.ChatListFolder(folderId) else TdApi.ChatListMain()
+            val videoFilters =
                 listOf(
                     TdApi.SearchMessagesFilterVideo(),
                     TdApi.SearchMessagesFilterVideoNote(),
                     TdApi.SearchMessagesFilterAnimation(),
                     TdApi.SearchMessagesFilterDocument(),
                 )
-
-            val searchPending = AtomicInteger(filters.size)
+            val totalSearches = videoFilters.size + 1
+            val searchPending = AtomicInteger(totalSearches)
             val lock = Any()
-            val videoChats = mutableSetOf<Long>()
+            val videoChatIds = mutableSetOf<Long>()
+            val linkChatIds = mutableSetOf<Long>()
             var firstError: String? = null
 
-            for (filter in filters) {
-                chatSource.searchMessagesAcrossChats(mainList, filter, SEARCH_LIMIT_PER_FILTER) { messages, error ->
-                    synchronized(lock) {
-                        if (error != null && firstError == null) firstError = error
-                        for (msg in messages) {
-                            if (MediaMapper.isMessageVideoType(msg)) {
-                                videoChats.add(msg.chatId)
-                            }
-                        }
-                        if (searchPending.decrementAndGet() == 0) {
-                            val searchError = firstError
-                            chatSource.getChatsInOrder(SEARCH_LIMIT_PER_FILTER * 4) { orderedIds, chatsError ->
-                                val chatIdsToFetch = mutableListOf(savedChatId)
-                                for (id in orderedIds) {
-                                    if (id != savedChatId && id in videoChats) {
-                                        chatIdsToFetch.add(id)
-                                        if (chatIdsToFetch.size >= limit * 2 + 1) break
-                                    }
-                                }
-                                fetchChatTitles(
-                                    chatIdsToFetch,
-                                    savedChatId,
-                                    selectedChatId,
-                                    limit,
-                                    chatsError ?: searchError,
-                                    onResult,
-                                )
-                            }
+            fun afterSearches() {
+                val searchError = firstError
+                val fetchLimit = limit.coerceAtLeast(CHAT_LIST_LIMIT)
+                chatSource.getChatsInOrder(fetchLimit, chatList) { orderedIds, chatsError ->
+                    val chatIdsToFetch = LinkedHashSet<Long>()
+                    if (folderId == null) {
+                        chatIdsToFetch.add(savedChatId)
+                    }
+                    for (id in orderedIds) {
+                        chatIdsToFetch.add(id)
+                    }
+                    if (folderId == null) {
+                        // Include chats returned by searches even if outside initial GetChats window.
+                        synchronized(lock) {
+                            chatIdsToFetch.addAll(videoChatIds)
+                            chatIdsToFetch.addAll(linkChatIds)
                         }
                     }
+                    val orderedList = chatIdsToFetch.toList().take(fetchLimit)
+                    if (orderedList.isEmpty()) {
+                        onResult(emptyList(), chatsError ?: searchError)
+                        return@getChatsInOrder
+                    }
+                    fetchChatItems(
+                        chatIds = orderedList,
+                        savedChatId = savedChatId,
+                        selectedChatId = selectedChatId,
+                        videoChatIds = synchronized(lock) { videoChatIds.toSet() },
+                        linkChatIds = synchronized(lock) { linkChatIds.toSet() },
+                        fallbackError = chatsError ?: searchError,
+                        onResult = onResult,
+                    )
+                }
+            }
+
+            for (filter in videoFilters) {
+                chatSource.searchMessagesAcrossChats(chatList, filter, SEARCH_LIMIT_PER_FILTER) { messages, err ->
+                    synchronized(lock) {
+                        if (err != null && firstError == null) firstError = err
+                        for (msg in messages) {
+                            if (MediaMapper.isMessageVideoType(msg)) {
+                                videoChatIds.add(msg.chatId)
+                            }
+                        }
+                        if (searchPending.decrementAndGet() == 0) afterSearches()
+                    }
+                }
+            }
+
+            chatSource.searchMessagesAcrossChats(chatList, TdApi.SearchMessagesFilterUrl(), SEARCH_LIMIT_PER_FILTER) { messages, err ->
+                synchronized(lock) {
+                    if (err != null && firstError == null) firstError = err
+                    for (msg in messages) {
+                        if (MediaMapper.isMessageLinkType(msg)) {
+                            linkChatIds.add(msg.chatId)
+                        }
+                    }
+                    if (searchPending.decrementAndGet() == 0) afterSearches()
                 }
             }
         }
     }
 
-    private fun fetchChatTitles(
+    private fun fetchChatItems(
         chatIds: List<Long>,
         savedChatId: Long,
         selectedChatId: Long?,
-        limit: Int,
-        finishError: String?,
+        videoChatIds: Set<Long>,
+        linkChatIds: Set<Long>,
+        fallbackError: String?,
         onResult: (List<VideoChatItem>, String?) -> Unit,
     ) {
-        if (chatIds.isEmpty()) {
-            onResult(emptyList(), finishError)
-            return
-        }
-
-        val pending = AtomicInteger(chatIds.size)
         val lock = Any()
-        val chatMap = mutableMapOf<Long, VideoChatItem>()
+        val chatMap = HashMap<Long, VideoChatItem>(chatIds.size)
+        val pendingTitles = HashMap<Long, String>()
+        val pending = AtomicInteger(chatIds.size)
 
         fun finish() {
-            TeleCache.saveChatTitles(
-                chatMap.filterKeys { it != savedChatId }.mapValues { it.value.title },
-            )
-            val ordered = mutableListOf<VideoChatItem>()
-            chatMap[savedChatId]?.let { ordered.add(it) }
-            for (id in chatIds) {
-                if (id == savedChatId) continue
-                chatMap[id]?.let { ordered.add(it) }
-                if (ordered.size >= limit + 1) break
-            }
-            onResult(ordered, finishError)
+            val snapshot =
+                synchronized(lock) {
+                    if (pendingTitles.isNotEmpty()) {
+                        TeleCache.saveChatTitles(pendingTitles.toMap())
+                        pendingTitles.clear()
+                    }
+                    chatIds.mapNotNull { chatMap[it] }
+                }
+            onResult(snapshot, if (snapshot.isEmpty()) fallbackError else null)
         }
 
         for (chatId in chatIds) {
-            if (chatId == savedChatId) {
-                val isSelected = selectedChatId == null
+            val isSaved = chatId == savedChatId
+            val isSelected = if (isSaved) selectedChatId == null || selectedChatId == savedChatId else chatId == selectedChatId
+            val hasVideos = chatId in videoChatIds
+            val hasLinks = chatId in linkChatIds
+
+            if (isSaved) {
                 synchronized(lock) {
                     chatMap[chatId] =
                         VideoChatItem(
@@ -130,6 +177,8 @@ class TeleRepositoryImpl(
                             title = SAVED_MESSAGES_TITLE,
                             isSavedMessages = true,
                             isSelected = isSelected,
+                            hasVideos = hasVideos,
+                            hasLinks = hasLinks,
                         )
                 }
                 if (pending.decrementAndGet() == 0) finish()
@@ -138,7 +187,6 @@ class TeleRepositoryImpl(
 
             val cachedTitle = TeleCache.loadChatTitle(chatId)
             if (cachedTitle != null) {
-                val isSelected = selectedChatId != null && chatId == selectedChatId
                 synchronized(lock) {
                     chatMap[chatId] =
                         VideoChatItem(
@@ -146,6 +194,8 @@ class TeleRepositoryImpl(
                             title = cachedTitle,
                             isSavedMessages = false,
                             isSelected = isSelected,
+                            hasVideos = hasVideos,
+                            hasLinks = hasLinks,
                         )
                 }
                 if (pending.decrementAndGet() == 0) finish()
@@ -154,18 +204,19 @@ class TeleRepositoryImpl(
 
             chatSource.getChat(chatId) { chat, _ ->
                 synchronized(lock) {
-                    val title =
-                        chat?.title ?: run {
-                            if (pending.decrementAndGet() == 0) finish()
-                            return@getChat
-                        }
-                    val isSelected = selectedChatId != null && chatId == selectedChatId
+                    val title = chat?.title?.takeIf { it.isNotBlank() } ?: "Chat"
+                    if (chat != null && !chat.title.isNullOrBlank()) {
+                        pendingTitles[chatId] = title
+                    }
                     chatMap[chatId] =
                         VideoChatItem(
                             chatId = chatId,
                             title = title,
                             isSavedMessages = false,
                             isSelected = isSelected,
+                            hasVideos = hasVideos,
+                            hasLinks = hasLinks,
+                            lastMessageDate = chat?.lastMessage?.date ?: 0,
                         )
                     if (pending.decrementAndGet() == 0) finish()
                 }
@@ -203,30 +254,18 @@ class TeleRepositoryImpl(
         onResult: (List<MediaItem>, Long, String?) -> Unit,
     ) {
         if (fromMessageId != null && fromMessageId != 0L) {
-            loadMediaPageViaHistory(chatId, limit, fromMessageId, onResult)
-        } else {
-            loadMediaInitial(chatId, limit, onResult)
+            loadMediaPageViaHistory(chatId, fromMessageId, limit, mutableListOf(), fromMessageId, onResult)
+            return
         }
-    }
 
-    private fun loadMediaInitial(
-        chatId: Long,
-        limit: Int,
-        onResult: (List<MediaItem>, Long, String?) -> Unit,
-    ) {
         val filters =
             listOf(
                 TdApi.SearchMessagesFilterVideo(),
                 TdApi.SearchMessagesFilterVideoNote(),
                 TdApi.SearchMessagesFilterAnimation(),
                 TdApi.SearchMessagesFilterDocument(),
+                TdApi.SearchMessagesFilterUrl(),
             )
-
-        if (limit <= 0) {
-            onResult(emptyList(), 0L, "Invalid page size")
-            return
-        }
-
         val pending = AtomicInteger(filters.size)
         val lock = Any()
         val collected = mutableListOf<MediaItem>()
@@ -239,9 +278,10 @@ class TeleRepositoryImpl(
                     if (error != null && firstError == null) firstError = error
                     if (nextFromMessageId != 0L) hasMoreSignal = true
                     for (msg in messages) {
-                        val item = MediaMapper.mapMessage(msg)
-                        if (item != null && item.type == MediaType.Video) {
-                            collected.add(item)
+                        for (item in MediaMapper.mapMessageAll(msg)) {
+                            if (item.type == MediaType.Video || item.type == MediaType.Link) {
+                                collected.add(item)
+                            }
                         }
                     }
                     if (pending.decrementAndGet() == 0) {
@@ -259,57 +299,47 @@ class TeleRepositoryImpl(
 
     private fun loadMediaPageViaHistory(
         chatId: Long,
+        fromId: Long,
         limit: Int,
-        fromMessageId: Long,
+        accumulated: MutableList<MediaItem>,
+        lastBatchLastId: Long,
         onResult: (List<MediaItem>, Long, String?) -> Unit,
     ) {
-        if (limit <= 0) {
-            onResult(emptyList(), 0L, "Invalid page size")
-            return
-        }
-
-        val accumulated = mutableListOf<MediaItem>()
-        var lastBatchLastId = fromMessageId
-
-        fun fetchBatch(fromId: Long) {
-            mediaSource.getChatHistory(chatId, fromId, HISTORY_PAGE_SIZE) { messages, error ->
-                if (error != null) {
-                    if (accumulated.isEmpty()) {
-                        onResult(emptyList(), 0L, error)
-                    } else {
-                        onResult(accumulated.take(limit), lastBatchLastId, error)
-                    }
-                    return@getChatHistory
+        mediaSource.getChatHistory(chatId, fromId, HISTORY_PAGE_SIZE) { messages, error ->
+            if (error != null) {
+                if (accumulated.isEmpty()) {
+                    onResult(emptyList(), 0L, error)
+                } else {
+                    onResult(accumulated.take(limit), lastBatchLastId, error)
                 }
-                val batchIds = messages.map { it.id }
-                val trimmed =
-                    if (messages.firstOrNull()?.id == fromId) {
-                        messages.drop(1)
-                    } else {
-                        messages
-                    }
-                val seen = accumulated.mapTo(mutableSetOf()) { it.messageId }
-                for (msg in trimmed) {
-                    val item = MediaMapper.mapMessage(msg) ?: continue
-                    if (item.type == MediaType.Video && seen.add(item.messageId)) {
+                return@getChatHistory
+            }
+            val batchIds = messages.map { it.id }
+            val trimmed =
+                if (messages.firstOrNull()?.id == fromId) {
+                    messages.drop(1)
+                } else {
+                    messages
+                }
+            val seen = accumulated.mapTo(mutableSetOf()) { it.stableKey }
+            for (msg in trimmed) {
+                for (item in MediaMapper.mapMessageAll(msg)) {
+                    if ((item.type == MediaType.Video || item.type == MediaType.Link) && seen.add(item.stableKey)) {
                         accumulated.add(item)
                     }
                 }
-                if (accumulated.size >= limit) {
-                    onResult(accumulated.take(limit), accumulated[limit - 1].messageId, null)
-                    return@getChatHistory
-                }
-                val cursor = nextHistoryCursor(batchIds, fromId)
-                if (cursor == null) {
-                    onResult(accumulated.take(limit), 0L, null)
-                } else {
-                    lastBatchLastId = cursor
-                    fetchBatch(cursor)
-                }
             }
+            if (accumulated.size >= limit) {
+                onResult(accumulated.take(limit), accumulated[limit - 1].messageId, null)
+                return@getChatHistory
+            }
+            val nextCursor = nextHistoryCursor(batchIds, fromId)
+            if (nextCursor == null || messages.size < HISTORY_PAGE_SIZE) {
+                onResult(accumulated, 0L, null)
+                return@getChatHistory
+            }
+            loadMediaPageViaHistory(chatId, nextCursor, limit, accumulated, nextCursor, onResult)
         }
-
-        fetchBatch(fromMessageId)
     }
 
     override fun deleteMessage(
@@ -327,24 +357,27 @@ class TeleRepositoryImpl(
         fileSource.downloadThumbnail(fileId, onResult)
     }
 
-    override fun requestFastLink(
-        item: MediaItem,
-        onResult: (String?, String?) -> Unit,
-    ) {
-        messageSource.requestFastLink(
-            BOT_USERNAME,
-            item.chatId,
-            item.messageId,
-            handlerScheduler,
-            FAST_LINK_TIMEOUT_SECONDS,
-            onResult,
-        )
+    override fun getStreamUrl(item: MediaItem): String? {
+        val fileId = item.fileId ?: return null
+        if (fileId <= 0) return null
+        streamServer.enforceCacheLimit(MAX_MEDIA_CACHE_BYTES)
+        return streamServer.buildStreamUrl(fileId, item.mimeType, item.title)
+    }
+
+    override fun getCacheSizeBytes(onResult: (Long) -> Unit) {
+        streamServer.getCacheSizeBytes(onResult)
+    }
+
+    override fun clearMediaCache(onResult: (Long, String?) -> Unit) {
+        streamServer.clearMediaCache(onResult)
+    }
+
+    override fun enforceCacheLimit(maxBytes: Long) {
+        streamServer.enforceCacheLimit(maxBytes)
     }
 
     override fun shutdown() {
-        handlerScheduler.shutdown()
         fileSource.shutdown()
-        messageSource.clearPendingFastLinks()
-        chatSource.clearCache()
+        // Keep the shared stream server alive across Activity/ViewModel recreations so external players keep streaming.
     }
 }

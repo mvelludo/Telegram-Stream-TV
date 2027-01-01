@@ -7,6 +7,7 @@ import com.saiesh.tele.domain.model.VideoChatItem
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InvalidClassException
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 
@@ -132,6 +133,9 @@ object TeleCache {
     private fun <T> readObject(file: File): T? =
         try {
             deserialize<T>(file.readBytes())
+        } catch (_: InvalidClassException) {
+            file.delete()
+            null
         } catch (e: Exception) {
             Log.w(TAG, "cache read failed: ${file.name}", e)
             null

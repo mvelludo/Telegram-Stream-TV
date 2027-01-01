@@ -6,9 +6,17 @@ import com.saiesh.tele.core.cache.TeleCache
 import com.saiesh.tele.core.tdlib.TdLibClient
 import com.saiesh.tele.data.mapper.MediaMapper
 import com.saiesh.tele.data.repository.TeleRepositoryImpl
+import com.saiesh.tele.data.tdlib.CHAT_LIST_LIMIT
+import com.saiesh.tele.data.tdlib.MAX_MEDIA_CACHE_BYTES
+import com.saiesh.tele.domain.model.ALL_FOLDERS_TITLE
+import com.saiesh.tele.domain.model.ChatFilter
+import com.saiesh.tele.domain.model.ContentFilter
+import com.saiesh.tele.domain.model.ContentSort
 import com.saiesh.tele.domain.model.MediaItem
+import com.saiesh.tele.domain.model.MediaType
 import com.saiesh.tele.domain.model.MediaUiState
 import com.saiesh.tele.domain.model.SAVED_MESSAGES_TITLE
+import com.saiesh.tele.domain.model.VideoChatItem
 import com.saiesh.tele.domain.repository.TeleRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -23,9 +31,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.drinkless.tdlib.TdApi
-import java.util.concurrent.ConcurrentHashMap
-
-private const val THUMB_FLUSH_DELAY_MS = 250L
 
 class MediaViewModel(
     private val repository: TeleRepository = TeleRepositoryImpl(),
@@ -35,7 +40,7 @@ class MediaViewModel(
     val uiState: StateFlow<MediaUiState> = _uiState.asStateFlow()
     private val _events = Channel<String>(Channel.BUFFERED)
     val events: Flow<String> = _events.receiveAsFlow()
-    private val pageSize = 30
+    private val pageSize = 40
 
     @Volatile private var isInitialized = false
 
@@ -43,9 +48,7 @@ class MediaViewModel(
 
     @Volatile private var sidebarGeneration = 0
 
-    private val thumbInFlight = ConcurrentHashMap<Pair<Long, Long>, Boolean>()
-    private val pendingThumbPaths = ConcurrentHashMap<Pair<Long, Long>, String>()
-    private var thumbFlushJob: Job? = null
+    private var sidebarRefreshJob: Job? = null
 
     private fun isMessageInSelectedChat(chatId: Long): Boolean {
         val state = _uiState.value
@@ -56,27 +59,24 @@ class MediaViewModel(
         }
     }
 
-    private var sidebarRefreshJob: Job? = null
-
     private val newMessageHandler: (TdApi.UpdateNewMessage) -> Unit = { update ->
         val message = update.message
-        if (MediaMapper.isMessageVideoType(message)) {
-            val chatInSidebar = _uiState.value.videoChats.any { it.chatId == message.chatId }
-            if (!chatInSidebar) {
+        val mapped = MediaMapper.mapMessageAll(message)
+        if (mapped.isNotEmpty()) {
+            val chatInSidebar = _uiState.value.allChats.any { it.chatId == message.chatId }
+            if (!chatInSidebar && _uiState.value.selectedFolderId == null) {
                 triggerSidebarRefresh()
             }
             if (isMessageInSelectedChat(message.chatId)) {
-                val item = MediaMapper.mapMessage(message)
-                item?.let { newItem ->
-                    _uiState.update { current ->
-                        val exists = current.items.any { it.chatId == newItem.chatId && it.messageId == newItem.messageId }
-                        if (exists) {
-                            current
-                        } else {
-                            current.copy(items = listOf(newItem) + current.items)
-                        }
-                    }
-                    fetchThumbnails(listOf(item))
+                _uiState.update { current ->
+                    val merged =
+                        (mapped + current.allItems)
+                            .distinctBy { it.stableKey }
+                            .sortedByDescending { it.messageId }
+                    current.copy(
+                        allItems = merged,
+                        visibleItems = applyItemsFilterAndSort(merged, current.contentFilter, current.contentSort),
+                    )
                 }
             }
         }
@@ -84,14 +84,15 @@ class MediaViewModel(
 
     private val deleteMessageHandler: (TdApi.UpdateDeleteMessages) -> Unit = { update ->
         if (update.isPermanent) {
-            val inSelected = isMessageInSelectedChat(update.chatId)
-            if (inSelected) {
+            if (isMessageInSelectedChat(update.chatId)) {
                 _uiState.update { current ->
+                    val filtered =
+                        current.allItems.filterNot {
+                            it.chatId == update.chatId && update.messageIds.contains(it.messageId)
+                        }
                     current.copy(
-                        items =
-                            current.items.filterNot {
-                                it.chatId == update.chatId && update.messageIds.contains(it.messageId)
-                            },
+                        allItems = filtered,
+                        visibleItems = applyItemsFilterAndSort(filtered, current.contentFilter, current.contentSort),
                     )
                 }
             }
@@ -101,10 +102,17 @@ class MediaViewModel(
 
     private val chatUpdateHandler: (TdApi.Object?) -> Unit = { update ->
         when (update) {
+            is TdApi.UpdateChatFolders -> {
+                refreshFolders()
+                triggerSidebarRefresh()
+            }
+
             is TdApi.UpdateNewChat,
             is TdApi.UpdateChatAddedToList,
             is TdApi.UpdateChatRemovedFromList,
-            -> triggerSidebarRefresh()
+            -> {
+                triggerSidebarRefresh()
+            }
         }
     }
 
@@ -113,7 +121,7 @@ class MediaViewModel(
         sidebarRefreshJob =
             viewModelScope.launch {
                 delay(500)
-                loadVideoChats()
+                loadChats()
             }
     }
 
@@ -126,9 +134,27 @@ class MediaViewModel(
     fun initialize() {
         if (isInitialized) return
         isInitialized = true
+        refreshFolders()
         loadCachedData()
-        loadVideoChats()
+        loadChats()
         refresh()
+        refreshCacheSize()
+        repository.enforceCacheLimit(MAX_MEDIA_CACHE_BYTES)
+    }
+
+    private fun refreshFolders() {
+        val selectedId = _uiState.value.selectedFolderId
+        val folders = repository.getChatFolders(selectedId)
+        val activeStillExists = selectedId == null || folders.any { it.id == selectedId }
+        val effectiveId = if (activeStillExists) selectedId else null
+        val effectiveTitle = folders.firstOrNull { it.id == effectiveId }?.title ?: ALL_FOLDERS_TITLE
+        _uiState.update {
+            it.copy(
+                folders = folders.map { f -> f.copy(isSelected = f.id == effectiveId) },
+                selectedFolderId = effectiveId,
+                selectedFolderTitle = effectiveTitle,
+            )
+        }
     }
 
     private fun loadCachedData() {
@@ -136,10 +162,15 @@ class MediaViewModel(
             val cachedChats = TeleCache.loadVideoChats()
             val cachedItems = TeleCache.loadMediaItems("saved")
             if (cachedChats != null || cachedItems != null) {
-                _uiState.update {
-                    it.copy(
-                        videoChats = cachedChats ?: it.videoChats,
-                        items = cachedItems ?: it.items,
+                _uiState.update { current ->
+                    val allChats = if (current.selectedFolderId == null) cachedChats ?: current.allChats else current.allChats
+                    val visibleChats = filterChats(allChats, current.chatFilter, current.chatSearchQuery)
+                    val sortedItems = (cachedItems ?: current.allItems).sortedByDescending { it.messageId }
+                    current.copy(
+                        allChats = allChats,
+                        visibleChats = visibleChats,
+                        allItems = sortedItems,
+                        visibleItems = applyItemsFilterAndSort(sortedItems, current.contentFilter, current.contentSort),
                     )
                 }
             }
@@ -157,6 +188,24 @@ class MediaViewModel(
         viewModelScope.launch { _events.send(message) }
     }
 
+    fun selectFolder(
+        folderId: Int?,
+        title: String,
+    ) {
+        if (_uiState.value.selectedFolderId == folderId) return
+        _uiState.update { current ->
+            current.copy(
+                selectedFolderId = folderId,
+                selectedFolderTitle = title,
+                folders = current.folders.map { it.copy(isSelected = it.id == folderId) },
+                allChats = emptyList(),
+                visibleChats = emptyList(),
+                isSidebarLoading = true,
+            )
+        }
+        loadChats(autoSelectFirst = true)
+    }
+
     fun refresh() {
         _uiState.update {
             it.copy(
@@ -172,9 +221,11 @@ class MediaViewModel(
         val generation = ++loadGeneration
         repository.loadLatestMediaPaged(pageSize, null) { items, nextFromMessageId, error ->
             if (generation != loadGeneration) return@loadLatestMediaPaged
+            val sorted = items.sortedByDescending { it.messageId }
             _uiState.update { current ->
                 current.copy(
-                    items = items,
+                    allItems = sorted,
+                    visibleItems = applyItemsFilterAndSort(sorted, current.contentFilter, current.contentSort),
                     isLoading = false,
                     hasMore = nextFromMessageId != 0L,
                     nextFromMessageId = nextFromMessageId,
@@ -182,9 +233,8 @@ class MediaViewModel(
             }
             error?.let(::sendError)
             if (error == null) {
-                saveMediaCache(items, "saved")
+                saveMediaCache(sorted, "saved")
             }
-            fetchThumbnails(items)
         }
     }
 
@@ -209,26 +259,38 @@ class MediaViewModel(
             it.copy(
                 isLoading = true,
                 isLoadingMore = false,
-                selectedChatTitle = title,
                 selectedChatId = chatId,
+                selectedChatTitle = title,
                 isSavedMessagesSelected = false,
                 hasMore = true,
                 nextFromMessageId = 0L,
+                allItems = emptyList(),
+                visibleItems = emptyList(),
             )
         }
         updateSidebarSelection()
         val generation = ++loadGeneration
+
         viewModelScope.launch(ioDispatcher) {
-            val cachedItems = TeleCache.loadMediaItems(chatKey)
-            if (cachedItems != null && generation == loadGeneration) {
-                _uiState.update { it.copy(items = cachedItems) }
+            val cached = TeleCache.loadMediaItems(chatKey)
+            if (cached != null && generation == loadGeneration && _uiState.value.allItems.isEmpty()) {
+                val sorted = cached.sortedByDescending { it.messageId }
+                _uiState.update { current ->
+                    current.copy(
+                        allItems = sorted,
+                        visibleItems = applyItemsFilterAndSort(sorted, current.contentFilter, current.contentSort),
+                    )
+                }
             }
         }
+
         repository.loadChatMediaPaged(chatId, pageSize, null) { items, nextFromMessageId, error ->
             if (generation != loadGeneration) return@loadChatMediaPaged
+            val sorted = items.sortedByDescending { it.messageId }
             _uiState.update { current ->
                 current.copy(
-                    items = items,
+                    allItems = sorted,
+                    visibleItems = applyItemsFilterAndSort(sorted, current.contentFilter, current.contentSort),
                     isLoading = false,
                     hasMore = nextFromMessageId != 0L,
                     nextFromMessageId = nextFromMessageId,
@@ -236,22 +298,20 @@ class MediaViewModel(
             }
             error?.let(::sendError)
             if (error == null) {
-                saveMediaCache(items, chatKey)
+                saveMediaCache(sorted, chatKey)
             }
-            fetchThumbnails(items)
         }
     }
 
     fun loadMoreIfNeeded() {
         val state = _uiState.value
-        if (state.isLoading || state.isLoadingMore || !state.hasMore || state.items.isEmpty()) return
+        if (state.isLoading || state.isLoadingMore || !state.hasMore) return
         val nextFromMessageId = state.nextFromMessageId
-        if (nextFromMessageId == 0L) {
-            _uiState.update { it.copy(hasMore = false, isLoadingMore = false) }
-            return
-        }
+        if (nextFromMessageId == 0L) return
+
         val generation = loadGeneration
         _uiState.update { it.copy(isLoadingMore = true) }
+
         if (state.isSavedMessagesSelected) {
             repository.loadLatestMediaPaged(pageSize, nextFromMessageId) { items, nextFromId, error ->
                 val current = _uiState.value
@@ -274,60 +334,106 @@ class MediaViewModel(
         error: String?,
     ) {
         _uiState.update { current ->
-            val merged = (current.items + items).distinctBy { it.chatId to it.messageId }
+            val merged =
+                (current.allItems + items)
+                    .distinctBy { it.stableKey }
+                    .sortedByDescending { it.messageId }
             current.copy(
-                items = merged,
+                allItems = merged,
+                visibleItems = applyItemsFilterAndSort(merged, current.contentFilter, current.contentSort),
                 isLoadingMore = false,
                 hasMore = if (error != null) current.hasMore else nextFromMessageId != 0L,
                 nextFromMessageId = if (error != null) current.nextFromMessageId else nextFromMessageId,
             )
         }
         error?.let(::sendError)
-        if (items.isNotEmpty()) {
-            fetchThumbnails(items)
+    }
+
+    fun setContentFilter(filter: ContentFilter) {
+        _uiState.update { current ->
+            current.copy(
+                contentFilter = filter,
+                visibleItems = applyItemsFilterAndSort(current.allItems, filter, current.contentSort),
+            )
         }
     }
 
-    private fun fetchThumbnails(items: List<MediaItem>) {
-        for (item in items) {
-            requestThumbnail(item)
+    fun cycleContentSort() {
+        _uiState.update { current ->
+            val nextSort =
+                when (current.contentSort) {
+                    ContentSort.Recent -> ContentSort.NameAsc
+                    ContentSort.NameAsc -> ContentSort.NameDesc
+                    ContentSort.NameDesc -> ContentSort.Recent
+                }
+            current.copy(
+                contentSort = nextSort,
+                visibleItems = applyItemsFilterAndSort(current.allItems, current.contentFilter, nextSort),
+            )
         }
     }
 
-    private fun requestThumbnail(item: MediaItem) {
-        val fileId = item.thumbnailFileId ?: return
-        if (!item.thumbnailPath.isNullOrBlank()) return
-        val key = item.chatId to item.messageId
-        if (thumbInFlight.putIfAbsent(key, true) != null) return
-        repository.fetchThumbnailPath(fileId) { path ->
-            thumbInFlight.remove(key)
-            if (!path.isNullOrBlank()) {
-                pendingThumbPaths[key] = path
-                viewModelScope.launch { scheduleThumbFlush() }
+    fun setChatFilter(filter: ChatFilter) {
+        _uiState.update { current ->
+            current.copy(
+                chatFilter = filter,
+                visibleChats = filterChats(current.allChats, filter, current.chatSearchQuery),
+            )
+        }
+    }
+
+    fun setChatSearchQuery(query: String) {
+        _uiState.update { current ->
+            current.copy(
+                chatSearchQuery = query,
+                visibleChats = filterChats(current.allChats, current.chatFilter, query),
+            )
+        }
+    }
+
+    fun refreshChats() {
+        refreshFolders()
+        loadChats()
+    }
+
+    fun refreshCacheSize() {
+        repository.getCacheSizeBytes { bytes ->
+            _uiState.update { it.copy(cacheSizeBytes = bytes) }
+        }
+    }
+
+    fun clearMediaCache() {
+        repository.clearMediaCache { remaining, error ->
+            if (error != null) {
+                sendError(error)
+            } else {
+                _uiState.update { it.copy(cacheSizeBytes = remaining) }
+                sendError("Cache cleared")
             }
         }
     }
 
-    private fun scheduleThumbFlush() {
-        thumbFlushJob?.cancel()
-        thumbFlushJob =
-            viewModelScope.launch {
-                delay(THUMB_FLUSH_DELAY_MS)
-                if (pendingThumbPaths.isEmpty()) return@launch
-                val paths = HashMap(pendingThumbPaths)
-                for (key in paths.keys) {
-                    pendingThumbPaths.remove(key)
-                }
+    fun getStreamUrl(item: MediaItem): String? = repository.getStreamUrl(item)
+
+    fun deleteItem(
+        item: MediaItem,
+        onResult: (String?) -> Unit,
+    ) {
+        repository.deleteMessage(item.chatId, item.messageId) { error ->
+            if (error == null) {
                 _uiState.update { current ->
+                    val filtered =
+                        current.allItems.filterNot {
+                            it.chatId == item.chatId && it.messageId == item.messageId
+                        }
                     current.copy(
-                        items =
-                            current.items.map { item ->
-                                val path = paths[item.chatId to item.messageId]
-                                if (path != null) item.copy(thumbnailPath = path) else item
-                            },
+                        allItems = filtered,
+                        visibleItems = applyItemsFilterAndSort(filtered, current.contentFilter, current.contentSort),
                     )
                 }
             }
+            onResult(error)
+        }
     }
 
     private fun saveMediaCache(
@@ -342,68 +448,94 @@ class MediaViewModel(
     private fun updateSidebarSelection() {
         val selectedId = if (_uiState.value.isSavedMessagesSelected) null else _uiState.value.selectedChatId
         _uiState.update { current ->
-            val updated =
-                current.videoChats.map { chat ->
+            val updatedAll =
+                current.allChats.map { chat ->
                     val isSelected = if (selectedId != null) chat.chatId == selectedId else chat.isSavedMessages
                     chat.copy(isSelected = isSelected)
                 }
-            current.copy(videoChats = updated)
+            current.copy(
+                allChats = updatedAll,
+                visibleChats = filterChats(updatedAll, current.chatFilter, current.chatSearchQuery),
+            )
         }
     }
 
-    private fun loadVideoChats() {
+    private fun loadChats(autoSelectFirst: Boolean = false) {
         val generation = ++sidebarGeneration
+        val folderId = _uiState.value.selectedFolderId
         val selectedId = if (_uiState.value.isSavedMessagesSelected) null else _uiState.value.selectedChatId
-        _uiState.update { current ->
-            val updated =
-                current.videoChats.map { chat ->
-                    val isSelected = if (selectedId != null) chat.chatId == selectedId else chat.isSavedMessages
-                    chat.copy(isSelected = isSelected)
-                }
-            current.copy(videoChats = updated, isSidebarLoading = true)
-        }
-        repository.loadChatsWithVideos(15, selectedId) { chats, error ->
-            if (generation != sidebarGeneration) return@loadChatsWithVideos
+        _uiState.update { it.copy(isSidebarLoading = true) }
+        repository.loadChats(CHAT_LIST_LIMIT, folderId, selectedId) { chats, error ->
+            if (generation != sidebarGeneration) return@loadChats
             _uiState.update { current ->
+                val all = if (chats.isEmpty() && error != null) current.allChats else chats
                 current.copy(
-                    videoChats = chats,
+                    allChats = all,
+                    visibleChats = filterChats(all, current.chatFilter, current.chatSearchQuery),
                     isSidebarLoading = false,
                 )
             }
-            error?.let(::sendError)
-            if (error == null) {
+            if (error == null && chats.isNotEmpty() && folderId == null) {
                 viewModelScope.launch(ioDispatcher) {
                     TeleCache.saveVideoChats(chats)
                 }
             }
-        }
-    }
-
-    fun requestFastLink(
-        item: MediaItem,
-        onResult: (String?, String?) -> Unit,
-    ) {
-        repository.requestFastLink(item, onResult)
-    }
-
-    fun deleteMediaItem(
-        item: MediaItem,
-        onResult: (String?) -> Unit,
-    ) {
-        repository.deleteMessage(item.chatId, item.messageId) { error ->
-            if (error != null) {
-                sendError(error)
-                onResult(error)
-            } else {
-                _uiState.update { current ->
-                    current.copy(items = current.items.filterNot { it.chatId == item.chatId && it.messageId == item.messageId })
+            if (autoSelectFirst) {
+                val firstChat = _uiState.value.visibleChats.firstOrNull()
+                if (firstChat != null) {
+                    if (firstChat.isSavedMessages) {
+                        load()
+                    } else {
+                        loadChat(firstChat.chatId, firstChat.title)
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            allItems = emptyList(),
+                            visibleItems = emptyList(),
+                            selectedChatTitle = _uiState.value.selectedFolderTitle,
+                            isLoading = false,
+                        )
+                    }
                 }
-                onResult(null)
             }
+            error?.let(::sendError)
         }
     }
 
-    fun onItemFocused(item: MediaItem) {
-        requestThumbnail(item)
+    private fun filterChats(
+        chats: List<VideoChatItem>,
+        filter: ChatFilter,
+        query: String,
+    ): List<VideoChatItem> {
+        val q = query.trim().lowercase()
+        return chats.filter { chat ->
+            val matchesFilter =
+                when (filter) {
+                    ChatFilter.All -> true
+                    ChatFilter.WithVideos -> chat.isSavedMessages || chat.hasVideos
+                    ChatFilter.WithLinks -> chat.isSavedMessages || chat.hasLinks
+                }
+            val matchesQuery = q.isEmpty() || chat.title.lowercase().contains(q)
+            matchesFilter && matchesQuery
+        }
+    }
+
+    private fun applyItemsFilterAndSort(
+        items: List<MediaItem>,
+        filter: ContentFilter,
+        sort: ContentSort,
+    ): List<MediaItem> {
+        val filtered =
+            when (filter) {
+                ContentFilter.All -> items
+                ContentFilter.Videos -> items.filter { it.type == MediaType.Video }
+                ContentFilter.Links -> items.filter { it.type == MediaType.Link }
+            }
+        return when (sort) {
+            ContentSort.Recent -> filtered.sortedByDescending { it.messageId }
+            ContentSort.NameAsc -> filtered.sortedBy { it.title.lowercase() }
+            ContentSort.NameDesc -> filtered.sortedByDescending { it.title.lowercase() }
+        }
     }
 }

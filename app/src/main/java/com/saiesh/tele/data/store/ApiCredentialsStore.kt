@@ -59,7 +59,13 @@ class ApiCredentialsStore(
             val cipher =
                 Cipher.getInstance(if (useGcm) "AES/GCM/NoPadding" else "AES/CBC/PKCS5Padding")
             val iv = Base64.decode(parts[1], Base64.NO_WRAP)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey(useGcm), javax.crypto.spec.IvParameterSpec(iv))
+            val spec =
+                if (useGcm) {
+                    javax.crypto.spec.GCMParameterSpec(128, iv)
+                } else {
+                    javax.crypto.spec.IvParameterSpec(iv)
+                }
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(useGcm), spec)
             String(cipher.doFinal(Base64.decode(parts[2], Base64.NO_WRAP)), Charsets.UTF_8)
         } catch (e: Exception) {
             Log.w(TAG, "credential decryption failed", e)

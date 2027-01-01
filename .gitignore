@@ -25,6 +25,8 @@ local.properties
 release.keystore.b64
 
 # Secrets & configs
+*.local.txt
+creds.local.txt
 **/google-services.json
 **/firebase.json
 **/service-account*.json

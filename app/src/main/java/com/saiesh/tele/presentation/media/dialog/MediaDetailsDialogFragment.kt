@@ -45,13 +45,20 @@ class MediaDetailsDialogFragment : BaseMediaDialogFragment(R.layout.dialog_media
             } else {
                 unknown
             }
-        return getString(
-            R.string.details_summary,
-            mediaItem.type.name,
-            durationLabel,
-            sizeLabel,
-            dateLabel,
-        )
+        val base =
+            getString(
+                R.string.details_summary,
+                mediaItem.type.name,
+                durationLabel,
+                sizeLabel,
+                dateLabel,
+            )
+        val url = mediaItem.externalUrl
+        return if (!url.isNullOrBlank()) {
+            "$base\nURL: $url"
+        } else {
+            base
+        }
     }
 
     companion object {
