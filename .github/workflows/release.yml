@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -129,19 +129,27 @@ jobs:
             exit 1
           fi
 
-          UNIVERSAL_ASSET="Tele-v$VERSION.apk"
-          ARM64_ASSET="Tele-v$VERSION-arm64-v8a.apk"
-          ARMV7_ASSET="Tele-v$VERSION-armeabi-v7a.apk"
+          UNIVERSAL_ASSET="TelegramStreamTV-v$VERSION.apk"
+          ARM64_ASSET="TelegramStreamTV-v$VERSION-arm64-v8a.apk"
+          ARMV7_ASSET="TelegramStreamTV-v$VERSION-armeabi-v7a.apk"
           cp "$UNIVERSAL" "$UNIVERSAL_ASSET"
           cp "$ARM64" "$ARM64_ASSET"
           cp "$ARMV7" "$ARMV7_ASSET"
 
           python3 scripts/release_notes.py --count 10 --actor "$ACTOR" --output notes.md
 
-          gh release create "$TAG" \
-            --title "$VERSION" \
-            --notes-file notes.md \
-            --latest \
-            "$UNIVERSAL_ASSET" \
-            "$ARM64_ASSET" \
-            "$ARMV7_ASSET"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::notice::Release $TAG already exists; uploading assets with --clobber"
+            gh release upload "$TAG" --clobber \
+              "$UNIVERSAL_ASSET" \
+              "$ARM64_ASSET" \
+              "$ARMV7_ASSET"
+          else
+            gh release create "$TAG" \
+              --title "Telegram Stream TV v$VERSION" \
+              --notes-file notes.md \
+              --latest \
+              "$UNIVERSAL_ASSET" \
+              "$ARM64_ASSET" \
+              "$ARMV7_ASSET"
+          fi
