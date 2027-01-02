@@ -1,5 +1,6 @@
 package com.saiesh.tele.app
 
+import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -12,6 +13,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.saiesh.tele.R
+import com.saiesh.tele.core.locale.LocaleHelper
 import com.saiesh.tele.domain.model.AuthStep
 import com.saiesh.tele.presentation.auth.AuthFragment
 import com.saiesh.tele.presentation.auth.AuthViewModel
@@ -21,6 +23,10 @@ import kotlinx.coroutines.launch
 private const val EXIT_HINT_DELAY_MS = 2_000L
 
 class MainActivity : FragmentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -59,7 +65,7 @@ class MainActivity : FragmentActivity() {
         if (keyCode == KeyEvent.KEYCODE_MENU) {
             val current = supportFragmentManager.findFragmentById(R.id.main_browse_fragment)
             if (current is BrowseFragment) {
-                current.openFilterMenu()
+                current.openSettingsMenu()
                 return true
             }
         }

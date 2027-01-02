@@ -1,0 +1,90 @@
+<resources>
+    <string name="app_name">Telegram Stream TV</string>
+    <string name="auth_title">Accedi a Telegram</string>
+    <string name="auth_phone_hint">Numero di telefono</string>
+    <string name="auth_code_hint">Codice di accesso</string>
+    <string name="auth_password_hint">Password 2FA</string>
+    <string name="auth_submit">Continua</string>
+    <string name="auth_api_id_hint">Telegram API ID</string>
+    <string name="auth_api_hash_hint">Telegram API Hash</string>
+    <string name="auth_api_title">Connetti Telegram</string>
+    <string name="auth_submit_api">Salva chiavi API</string>
+    <string name="auth_submit_phone">Invia numero</string>
+    <string name="auth_submit_code">Invia codice</string>
+    <string name="auth_submit_password">Invia password</string>
+
+    <string name="context_play_now">Riproduci ora</string>
+    <string name="context_play_mpv">Riproduci con MPV</string>
+    <string name="context_open_other_player">Apri con altro player</string>
+    <string name="context_details">Dettagli</string>
+    <string name="context_delete">Elimina</string>
+    <string name="context_confirm">Conferma eliminazione</string>
+    <string name="context_cancel">Annulla</string>
+    <string name="context_delete_title">Eliminare dalla chat?</string>
+    <string name="context_delete_message">Eliminare \"%1$s\" dalla chat?</string>
+
+    <string name="folder_all">Tutte</string>
+    <string name="folder_favorites">Preferiti</string>
+    <string name="saved_messages">Messaggi salvati</string>
+    <string name="folders_header">Cartelle</string>
+
+    <string name="btn_search">Cerca</string>
+    <string name="btn_menu">Menu</string>
+    <string name="content_filter_all">Tutti</string>
+    <string name="content_filter_videos">Video</string>
+    <string name="content_filter_links">Link</string>
+    <string name="sort_recent">Ordine: Recenti</string>
+    <string name="sort_name_asc">Ordine: A → Z</string>
+    <string name="sort_name_desc">Ordine: Z → A</string>
+    <string name="badge_video">VIDEO</string>
+    <string name="badge_link">LINK</string>
+    <string name="empty_chat_contents">Nessun video o link trovato in questa chat</string>
+    <string name="empty_favorites_hint">Nessun preferito — tieni premuto OK su una chat per salvarla qui</string>
+
+    <string name="search_title">Cerca chat</string>
+    <string name="filter_search_hint">Cerca chat…</string>
+    <string name="filter_all_chats">Tutte le chat</string>
+    <string name="filter_with_videos">Con video</string>
+    <string name="filter_with_links">Con link</string>
+
+    <string name="menu_title">Menu e Impostazioni</string>
+    <string name="menu_language">Lingua</string>
+    <string name="lang_auto">Auto (TV)</string>
+    <string name="lang_en">English</string>
+    <string name="lang_it">Italiano</string>
+    <string name="lang_es">Español</string>
+    <string name="lang_fr">Français</string>
+    <string name="lang_de">Deutsch</string>
+    <string name="filter_refresh_chats">Aggiorna chat</string>
+    <string name="filter_cache_size">Cache video: %1$s / 2 GB</string>
+    <string name="filter_clear_cache">Svuota cache video</string>
+
+    <string name="fav_add">Aggiungi ai Preferiti</string>
+    <string name="fav_remove">Rimuovi dai Preferiti</string>
+    <string name="fav_added_toast">Aggiunta ai Preferiti: %1$s</string>
+    <string name="fav_removed_toast">Rimossa dai Preferiti: %1$s</string>
+
+    <string name="toast_cache_cleared">Cache svuotata</string>
+    <string name="toast_cache_clear_failed">Errore durante lo svuotamento della cache</string>
+    <string name="toast_stream_unavailable">Stream non disponibile</string>
+    <string name="stream_notification_channel">Streaming video</string>
+    <string name="stream_notification_text">Stream locale Telegram attivo</string>
+    <string name="stream_notification_stop">Stop</string>
+    <string name="toast_no_player_found">Nessun player trovato</string>
+    <string name="toast_deleted">Eliminato</string>
+    <string name="toast_press_back_again">Premi di nuovo Indietro per uscire</string>
+
+    <string name="details_unknown">Sconosciuto</string>
+    <string name="details_summary">Tipo: %1$s\nDurata: %2$s\nDimensione: %3$s\nData: %4$s</string>
+
+    <string name="msg_enter_phone">Inserisci il numero di telefono</string>
+    <string name="msg_enter_valid_api_id">Inserisci un API ID valido</string>
+    <string name="msg_enter_valid_api_hash">Inserisci un API Hash valido</string>
+    <string name="msg_enter_code">Inserisci il codice ricevuto su Telegram</string>
+    <string name="msg_enter_2fa_password">Inserisci la password 2FA</string>
+    <string name="msg_enter_api_keys">Inserisci Telegram API ID e API Hash</string>
+    <string name="msg_logging_out">Disconnessione…</string>
+    <string name="msg_closing_session">Chiusura sessione…</string>
+    <string name="msg_session_closed">Sessione chiusa</string>
+    <string name="msg_additional_verification">Telegram richiede una verifica aggiuntiva che questa app non può completare. Accedi prima da un altro dispositivo.</string>
+</resources>

@@ -29,7 +29,13 @@ class FolderAdapter(
         position: Int,
     ) {
         val item = getItem(position)
-        holder.textView.text = item.title
+        val ctx = holder.textView.context
+        holder.textView.text =
+            when {
+                item.isAll -> ctx.getString(R.string.folder_all)
+                item.isFavorites -> "★ ${ctx.getString(R.string.folder_favorites)}"
+                else -> item.title
+            }
         holder.textView.isSelected = item.isSelected
         holder.textView.setOnClickListener { onClick(item) }
     }

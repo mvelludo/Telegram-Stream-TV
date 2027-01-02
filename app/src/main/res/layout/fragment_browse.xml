@@ -87,7 +87,7 @@
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/btn_settings_search"
+                android:id="@+id/btn_search"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/chip_filter_background"
@@ -95,11 +95,31 @@
                 android:focusableInTouchMode="true"
                 android:nextFocusDown="@id/chats_strip"
                 android:nextFocusLeft="@id/folders_list"
+                android:nextFocusRight="@id/btn_menu"
                 android:paddingStart="16dp"
                 android:paddingTop="8dp"
                 android:paddingEnd="16dp"
                 android:paddingBottom="8dp"
-                android:text="@string/btn_search_settings"
+                android:text="@string/btn_search"
+                android:textColor="@color/tv_chip_text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_menu"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/chip_filter_background"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:nextFocusDown="@id/chats_strip"
+                android:nextFocusLeft="@id/btn_search"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="8dp"
+                android:text="@string/btn_menu"
                 android:textColor="@color/tv_chip_text"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -114,9 +134,19 @@
             android:clipToPadding="false"
             android:nextFocusDown="@id/content_filter_all"
             android:nextFocusLeft="@id/folders_list"
-            android:nextFocusUp="@id/btn_settings_search"
+            android:nextFocusUp="@id/btn_search"
             android:overScrollMode="never"
             android:paddingEnd="16dp" />
+
+        <TextView
+            android:id="@+id/chats_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/empty_favorites_hint"
+            android:textColor="@color/tele_text_secondary"
+            android:textSize="13sp"
+            android:visibility="gone" />
 
         <!-- Divider between Chats and Content List -->
         <View
@@ -125,7 +155,7 @@
             android:layout_marginTop="12dp"
             android:background="@color/tele_divider" />
 
-        <!-- Active chat title + Quick Content Filter (Tutti / Video / Link) -->
+        <!-- Active chat title + Quick Content Filter (All / Video / Links) + Sort -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

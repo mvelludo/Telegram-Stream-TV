@@ -11,6 +11,7 @@ import com.saiesh.tele.domain.model.VideoChatItem
 
 class ChatChipAdapter(
     private val onClick: (VideoChatItem) -> Unit,
+    private val onLongClick: (VideoChatItem) -> Unit,
 ) : ListAdapter<VideoChatItem, ChatChipAdapter.ChatViewHolder>(DIFF) {
     class ChatViewHolder(
         val textView: TextView,
@@ -29,9 +30,19 @@ class ChatChipAdapter(
         position: Int,
     ) {
         val item = getItem(position)
-        holder.textView.text = item.title
+        val displayTitle =
+            if (item.isSavedMessages) {
+                holder.textView.context.getString(R.string.saved_messages)
+            } else {
+                item.title
+            }
+        holder.textView.text = if (item.isFavorite) "★ $displayTitle" else displayTitle
         holder.textView.isSelected = item.isSelected
         holder.textView.setOnClickListener { onClick(item) }
+        holder.textView.setOnLongClickListener {
+            onLongClick(item)
+            true
+        }
     }
 
     companion object {

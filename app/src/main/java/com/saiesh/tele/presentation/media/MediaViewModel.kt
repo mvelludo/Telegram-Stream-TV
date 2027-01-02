@@ -1,21 +1,26 @@
 package com.saiesh.tele.presentation.media
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.saiesh.tele.R
 import com.saiesh.tele.core.cache.TeleCache
 import com.saiesh.tele.core.tdlib.TdLibClient
 import com.saiesh.tele.data.mapper.MediaMapper
 import com.saiesh.tele.data.repository.TeleRepositoryImpl
+import com.saiesh.tele.data.store.FavoritesStore
 import com.saiesh.tele.data.tdlib.CHAT_LIST_LIMIT
 import com.saiesh.tele.data.tdlib.MAX_MEDIA_CACHE_BYTES
 import com.saiesh.tele.domain.model.ALL_FOLDERS_TITLE
 import com.saiesh.tele.domain.model.ChatFilter
 import com.saiesh.tele.domain.model.ContentFilter
 import com.saiesh.tele.domain.model.ContentSort
+import com.saiesh.tele.domain.model.FAVORITES_FOLDER_ID
 import com.saiesh.tele.domain.model.MediaItem
 import com.saiesh.tele.domain.model.MediaType
 import com.saiesh.tele.domain.model.MediaUiState
 import com.saiesh.tele.domain.model.SAVED_MESSAGES_TITLE
+import com.saiesh.tele.domain.model.UiMessage
 import com.saiesh.tele.domain.model.VideoChatItem
 import com.saiesh.tele.domain.repository.TeleRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -38,8 +43,8 @@ class MediaViewModel(
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(MediaUiState())
     val uiState: StateFlow<MediaUiState> = _uiState.asStateFlow()
-    private val _events = Channel<String>(Channel.BUFFERED)
-    val events: Flow<String> = _events.receiveAsFlow()
+    private val _events = Channel<UiMessage>(Channel.BUFFERED)
+    val events: Flow<UiMessage> = _events.receiveAsFlow()
     private val pageSize = 40
 
     @Volatile private var isInitialized = false
@@ -48,6 +53,7 @@ class MediaViewModel(
 
     @Volatile private var sidebarGeneration = 0
 
+    private var favoritesStore: FavoritesStore? = null
     private var sidebarRefreshJob: Job? = null
 
     private fun isMessageInSelectedChat(chatId: Long): Boolean {
@@ -96,7 +102,9 @@ class MediaViewModel(
                     )
                 }
             }
-            triggerSidebarRefresh()
+            if (_uiState.value.selectedFolderId != FAVORITES_FOLDER_ID) {
+                triggerSidebarRefresh()
+            }
         }
     }
 
@@ -104,14 +112,18 @@ class MediaViewModel(
         when (update) {
             is TdApi.UpdateChatFolders -> {
                 refreshFolders()
-                triggerSidebarRefresh()
+                if (_uiState.value.selectedFolderId != FAVORITES_FOLDER_ID) {
+                    triggerSidebarRefresh()
+                }
             }
 
             is TdApi.UpdateNewChat,
             is TdApi.UpdateChatAddedToList,
             is TdApi.UpdateChatRemovedFromList,
             -> {
-                triggerSidebarRefresh()
+                if (_uiState.value.selectedFolderId != FAVORITES_FOLDER_ID) {
+                    triggerSidebarRefresh()
+                }
             }
         }
     }
@@ -131,7 +143,12 @@ class MediaViewModel(
         TdLibClient.addUpdateHandler(chatUpdateHandler)
     }
 
-    fun initialize() {
+    fun initialize(context: Context) {
+        if (favoritesStore == null) {
+            favoritesStore = FavoritesStore(context.applicationContext)
+            val favIds = favoritesStore?.getFavoriteIds().orEmpty()
+            _uiState.update { it.copy(favoriteIds = favIds) }
+        }
         if (isInitialized) return
         isInitialized = true
         refreshFolders()
@@ -145,7 +162,10 @@ class MediaViewModel(
     private fun refreshFolders() {
         val selectedId = _uiState.value.selectedFolderId
         val folders = repository.getChatFolders(selectedId)
-        val activeStillExists = selectedId == null || folders.any { it.id == selectedId }
+        val activeStillExists =
+            selectedId == null ||
+                selectedId == FAVORITES_FOLDER_ID ||
+                folders.any { it.id == selectedId }
         val effectiveId = if (activeStillExists) selectedId else null
         val effectiveTitle = folders.firstOrNull { it.id == effectiveId }?.title ?: ALL_FOLDERS_TITLE
         _uiState.update {
@@ -162,13 +182,20 @@ class MediaViewModel(
             val cachedChats = TeleCache.loadVideoChats()
             val cachedItems = TeleCache.loadMediaItems("saved")
             if (cachedChats != null || cachedItems != null) {
+                val favIds = favoritesStore?.getFavoriteIds().orEmpty()
                 _uiState.update { current ->
-                    val allChats = if (current.selectedFolderId == null) cachedChats ?: current.allChats else current.allChats
+                    val allChats =
+                        if (current.selectedFolderId == null && cachedChats != null) {
+                            cachedChats.map { it.copy(isFavorite = it.chatId in favIds) }
+                        } else {
+                            current.allChats
+                        }
                     val visibleChats = filterChats(allChats, current.chatFilter, current.chatSearchQuery)
                     val sortedItems = (cachedItems ?: current.allItems).sortedByDescending { it.messageId }
                     current.copy(
                         allChats = allChats,
                         visibleChats = visibleChats,
+                        favoriteIds = favIds,
                         allItems = sortedItems,
                         visibleItems = applyItemsFilterAndSort(sortedItems, current.contentFilter, current.contentSort),
                     )
@@ -185,7 +212,14 @@ class MediaViewModel(
     }
 
     private fun sendError(message: String) {
-        viewModelScope.launch { _events.send(message) }
+        viewModelScope.launch { _events.send(UiMessage(text = message)) }
+    }
+
+    private fun sendMessage(
+        resId: Int,
+        formatArg: String? = null,
+    ) {
+        viewModelScope.launch { _events.send(UiMessage(resId = resId, formatArg = formatArg)) }
     }
 
     fun selectFolder(
@@ -200,10 +234,71 @@ class MediaViewModel(
                 folders = current.folders.map { it.copy(isSelected = it.id == folderId) },
                 allChats = emptyList(),
                 visibleChats = emptyList(),
-                isSidebarLoading = true,
+                isSidebarLoading = folderId != FAVORITES_FOLDER_ID,
             )
         }
         loadChats(autoSelectFirst = true)
+    }
+
+    fun getActiveChatItem(): VideoChatItem? {
+        val state = _uiState.value
+        val active =
+            if (state.isSavedMessagesSelected) {
+                state.allChats.firstOrNull { it.isSavedMessages }
+            } else {
+                state.allChats.firstOrNull { it.chatId == state.selectedChatId }
+            }
+        if (active != null) {
+            return active.copy(isFavorite = active.chatId in state.favoriteIds)
+        }
+        val savedId = repository.getCachedSavedMessagesChatId()
+        if (state.isSavedMessagesSelected && savedId != null) {
+            return VideoChatItem(
+                chatId = savedId,
+                title = SAVED_MESSAGES_TITLE,
+                isSavedMessages = true,
+                isSelected = true,
+                isFavorite = savedId in state.favoriteIds,
+            )
+        }
+        val selectedId = state.selectedChatId ?: return null
+        return VideoChatItem(
+            chatId = selectedId,
+            title = state.selectedChatTitle,
+            isSavedMessages = false,
+            isSelected = true,
+            isFavorite = selectedId in state.favoriteIds,
+        )
+    }
+
+    fun toggleFavoriteActiveChat() {
+        val chat = getActiveChatItem() ?: return
+        toggleFavorite(chat)
+    }
+
+    fun toggleFavorite(chat: VideoChatItem) {
+        val store = favoritesStore ?: return
+        val added = store.toggleFavorite(chat)
+        val favIds = store.getFavoriteIds()
+        _uiState.update { current ->
+            val updatedAll =
+                if (current.selectedFolderId == FAVORITES_FOLDER_ID) {
+                    val selectedId = if (current.isSavedMessagesSelected) null else current.selectedChatId
+                    store.getFavorites().map { fav ->
+                        val isSelected = if (selectedId != null) fav.chatId == selectedId else fav.isSavedMessages
+                        fav.copy(isSelected = isSelected, isFavorite = true)
+                    }
+                } else {
+                    current.allChats.map { item -> item.copy(isFavorite = item.chatId in favIds) }
+                }
+            current.copy(
+                favoriteIds = favIds,
+                allChats = updatedAll,
+                visibleChats = filterChats(updatedAll, current.chatFilter, current.chatSearchQuery),
+            )
+        }
+        val label = chat.title
+        sendMessage(if (added) R.string.fav_added_toast else R.string.fav_removed_toast, formatArg = label)
     }
 
     fun refresh() {
@@ -405,10 +500,10 @@ class MediaViewModel(
     fun clearMediaCache() {
         repository.clearMediaCache { remaining, error ->
             if (error != null) {
-                sendError(error)
+                sendMessage(R.string.toast_cache_clear_failed)
             } else {
                 _uiState.update { it.copy(cacheSizeBytes = remaining) }
-                sendError("Cache cleared")
+                sendMessage(R.string.toast_cache_cleared)
             }
         }
     }
@@ -464,42 +559,70 @@ class MediaViewModel(
         val generation = ++sidebarGeneration
         val folderId = _uiState.value.selectedFolderId
         val selectedId = if (_uiState.value.isSavedMessagesSelected) null else _uiState.value.selectedChatId
+        val favIds = favoritesStore?.getFavoriteIds().orEmpty()
+
+        if (folderId == FAVORITES_FOLDER_ID) {
+            val favs =
+                favoritesStore?.getFavorites().orEmpty().map { fav ->
+                    val isSelected = if (selectedId != null) fav.chatId == selectedId else fav.isSavedMessages
+                    fav.copy(isSelected = isSelected, isFavorite = true)
+                }
+            _uiState.update { current ->
+                current.copy(
+                    favoriteIds = favIds,
+                    allChats = favs,
+                    visibleChats = filterChats(favs, current.chatFilter, current.chatSearchQuery),
+                    isSidebarLoading = false,
+                )
+            }
+            if (autoSelectFirst) {
+                selectFirstVisibleOrClear()
+            }
+            return
+        }
+
         _uiState.update { it.copy(isSidebarLoading = true) }
         repository.loadChats(CHAT_LIST_LIMIT, folderId, selectedId) { chats, error ->
             if (generation != sidebarGeneration) return@loadChats
+            val currentFavIds = favoritesStore?.getFavoriteIds().orEmpty()
+            val annotated = chats.map { it.copy(isFavorite = it.chatId in currentFavIds) }
             _uiState.update { current ->
-                val all = if (chats.isEmpty() && error != null) current.allChats else chats
+                val all = if (annotated.isEmpty() && error != null) current.allChats else annotated
                 current.copy(
+                    favoriteIds = currentFavIds,
                     allChats = all,
                     visibleChats = filterChats(all, current.chatFilter, current.chatSearchQuery),
                     isSidebarLoading = false,
                 )
             }
-            if (error == null && chats.isNotEmpty() && folderId == null) {
+            if (error == null && annotated.isNotEmpty() && folderId == null) {
                 viewModelScope.launch(ioDispatcher) {
-                    TeleCache.saveVideoChats(chats)
+                    TeleCache.saveVideoChats(annotated)
                 }
             }
             if (autoSelectFirst) {
-                val firstChat = _uiState.value.visibleChats.firstOrNull()
-                if (firstChat != null) {
-                    if (firstChat.isSavedMessages) {
-                        load()
-                    } else {
-                        loadChat(firstChat.chatId, firstChat.title)
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            allItems = emptyList(),
-                            visibleItems = emptyList(),
-                            selectedChatTitle = _uiState.value.selectedFolderTitle,
-                            isLoading = false,
-                        )
-                    }
-                }
+                selectFirstVisibleOrClear()
             }
             error?.let(::sendError)
+        }
+    }
+
+    private fun selectFirstVisibleOrClear() {
+        val firstChat = _uiState.value.visibleChats.firstOrNull()
+        if (firstChat != null) {
+            if (firstChat.isSavedMessages) {
+                load()
+            } else {
+                loadChat(firstChat.chatId, firstChat.title)
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    allItems = emptyList(),
+                    visibleItems = emptyList(),
+                    isLoading = false,
+                )
+            }
         }
     }
 

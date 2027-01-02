@@ -13,6 +13,7 @@ import com.saiesh.tele.data.tdlib.TdLibMediaSource
 import com.saiesh.tele.data.tdlib.TdLibMessageSource
 import com.saiesh.tele.domain.model.ALL_FOLDERS_TITLE
 import com.saiesh.tele.domain.model.ChatFolderItem
+import com.saiesh.tele.domain.model.FAVORITES_FOLDER_ID
 import com.saiesh.tele.domain.model.MediaItem
 import com.saiesh.tele.domain.model.MediaType
 import com.saiesh.tele.domain.model.SAVED_MESSAGES_TITLE
@@ -31,7 +32,11 @@ class TeleRepositoryImpl(
     override fun getCachedSavedMessagesChatId(): Long? = chatSource.getCachedSavedMessagesChatId()
 
     override fun getChatFolders(selectedFolderId: Int?): List<ChatFolderItem> {
-        val result = mutableListOf(ChatFolderItem(id = null, title = ALL_FOLDERS_TITLE, isAll = true, isSelected = selectedFolderId == null))
+        val result =
+            mutableListOf(
+                ChatFolderItem(id = null, title = ALL_FOLDERS_TITLE, isAll = true, isSelected = selectedFolderId == null),
+                ChatFolderItem(id = FAVORITES_FOLDER_ID, title = "Favorites", isAll = false, isFavorites = true, isSelected = selectedFolderId == FAVORITES_FOLDER_ID),
+            )
         for (info in chatSource.getChatFolders()) {
             val title = info.name?.text?.text?.takeIf { it.isNotBlank() } ?: continue
             result.add(

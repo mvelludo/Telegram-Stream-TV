@@ -4,13 +4,13 @@
     android:layout_height="match_parent">
 
     <View
-        android:id="@+id/filter_overlay"
+        android:id="@+id/search_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#99000000" />
 
     <LinearLayout
-        android:id="@+id/filter_panel"
+        android:id="@+id/search_panel"
         android:layout_width="420dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
@@ -21,12 +21,12 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/filter_title"
+            android:text="@string/search_title"
             android:textAppearance="@android:style/TextAppearance.Large"
             android:textColor="@android:color/white" />
 
         <EditText
-            android:id="@+id/filter_search_input"
+            android:id="@+id/search_input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
@@ -42,10 +42,10 @@
             android:textColorHint="#AAAAAA" />
 
         <TextView
-            android:id="@+id/filter_all"
+            android:id="@+id/search_filter_all"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="18dp"
             android:background="@drawable/context_menu_item_background"
             android:focusable="true"
             android:focusableInTouchMode="true"
@@ -54,7 +54,7 @@
             android:textColor="@color/context_menu_item_text" />
 
         <TextView
-            android:id="@+id/filter_videos"
+            android:id="@+id/search_filter_videos"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -66,7 +66,7 @@
             android:textColor="@color/context_menu_item_text" />
 
         <TextView
-            android:id="@+id/filter_links"
+            android:id="@+id/search_filter_links"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
@@ -75,38 +75,6 @@
             android:focusableInTouchMode="true"
             android:padding="12dp"
             android:text="@string/filter_with_links"
-            android:textColor="@color/context_menu_item_text" />
-
-        <TextView
-            android:id="@+id/filter_refresh_chats"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:background="@drawable/context_menu_item_background"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:padding="12dp"
-            android:text="@string/filter_refresh_chats"
-            android:textColor="@color/context_menu_item_text" />
-
-        <TextView
-            android:id="@+id/filter_cache_info"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:textColor="#CCCCCC"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/filter_clear_cache"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/context_menu_item_background"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:padding="12dp"
-            android:text="@string/filter_clear_cache"
             android:textColor="@color/context_menu_item_text" />
     </LinearLayout>
 </FrameLayout>

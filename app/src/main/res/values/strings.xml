@@ -23,31 +23,49 @@
     <string name="context_delete_title">Delete from chat?</string>
     <string name="context_delete_message">Delete \"%1$s\" from chat?</string>
 
-    <string name="row_telegram_videos">Video Telegram</string>
-    <string name="row_streaming_links">Link streaming</string>
-    <string name="row_chats">Chats</string>
+    <string name="folder_all">All</string>
+    <string name="folder_favorites">Favorites</string>
+    <string name="saved_messages">Saved Messages</string>
+    <string name="folders_header">Folders</string>
 
-    <string name="folders_header">Cartelle</string>
-    <string name="btn_search_settings">Cerca / Menu</string>
-    <string name="content_filter_all">Tutti</string>
+    <string name="btn_search">Search</string>
+    <string name="btn_menu">Menu</string>
+    <string name="content_filter_all">All</string>
     <string name="content_filter_videos">Video</string>
-    <string name="content_filter_links">Link</string>
-    <string name="sort_recent">Ordine: Recenti</string>
-    <string name="sort_name_asc">Ordine: A → Z</string>
-    <string name="sort_name_desc">Ordine: Z → A</string>
+    <string name="content_filter_links">Links</string>
+    <string name="sort_recent">Sort: Recent</string>
+    <string name="sort_name_asc">Sort: A → Z</string>
+    <string name="sort_name_desc">Sort: Z → A</string>
     <string name="badge_video">VIDEO</string>
     <string name="badge_link">LINK</string>
-    <string name="empty_chat_contents">Nessun video o link trovato in questa chat</string>
+    <string name="empty_chat_contents">No videos or links found in this chat</string>
+    <string name="empty_favorites_hint">No favorites yet — hold OK on a chat chip to pin it here</string>
 
-    <string name="filter_title">Chats &amp; Settings</string>
+    <string name="search_title">Search chats</string>
     <string name="filter_search_hint">Search chats…</string>
-    <string name="filter_all_chats">All</string>
+    <string name="filter_all_chats">All chats</string>
     <string name="filter_with_videos">With videos</string>
     <string name="filter_with_links">With links</string>
+
+    <string name="menu_title">Menu &amp; Settings</string>
+    <string name="menu_language">Language</string>
+    <string name="lang_auto">Auto (TV)</string>
+    <string name="lang_en">English</string>
+    <string name="lang_it">Italiano</string>
+    <string name="lang_es">Español</string>
+    <string name="lang_fr">Français</string>
+    <string name="lang_de">Deutsch</string>
     <string name="filter_refresh_chats">Refresh chats</string>
     <string name="filter_cache_size">Video cache: %1$s / 2 GB</string>
     <string name="filter_clear_cache">Clear video cache</string>
 
+    <string name="fav_add">Add to Favorites</string>
+    <string name="fav_remove">Remove from Favorites</string>
+    <string name="fav_added_toast">Added to Favorites: %1$s</string>
+    <string name="fav_removed_toast">Removed from Favorites: %1$s</string>
+
+    <string name="toast_cache_cleared">Cache cleared</string>
+    <string name="toast_cache_clear_failed">Failed to clear cache</string>
     <string name="toast_stream_unavailable">Stream unavailable</string>
     <string name="stream_notification_channel">Video streaming</string>
     <string name="stream_notification_text">Local Telegram stream active</string>

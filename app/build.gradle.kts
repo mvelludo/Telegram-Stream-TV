@@ -45,8 +45,8 @@ android {
         applicationId = "com.saiesh.tele"
         minSdk = 23
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1"
+        versionCode = 4
+        versionName = "1.1.0"
     }
 
     buildTypes {
